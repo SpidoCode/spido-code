@@ -73,6 +73,7 @@ var mouse_inicio_redimension: Vector2 = Vector2.ZERO
 var posicion_inicio_redimension: Vector2 = Vector2.ZERO
 var tamano_inicio_redimension: Vector2 = Vector2.ZERO
 var alto_panel_expandido: float = ALTO_PANEL_CODIGO
+var _ultima_altura_teclado_virtual: int = 0
 var posicion_panel_mision: Vector2
 var ada_visible_antes_tienda: bool = false
 var ada_visible_antes_pestana: bool = false
@@ -238,6 +239,9 @@ func _ready() -> void:
 	ultima_fase_registrada = _obtener_fase_actual()
 	posicion_panel_mision = panel_mision.position
 	get_viewport().size_changed.connect(_mantener_panel_en_pantalla)
+	if DisplaySettings != null and DisplaySettings.has_signal("escala_cambiada"):
+		DisplaySettings.escala_cambiada.connect(func(_esc: float): _mantener_panel_en_pantalla.call_deferred())
+	_mantener_panel_en_pantalla.call_deferred()
 	
 
 	# Oculta el árbol apenas arranca el juego
@@ -561,7 +565,35 @@ func _mover_panel_codigo(nueva_posicion: Vector2) -> void:
 	)
 
 
+func _process(_delta: float) -> void:
+	if not DisplayServer.has_feature(DisplayServer.FEATURE_VIRTUAL_KEYBOARD):
+		return
+	var alt_teclado := DisplayServer.virtual_keyboard_get_height()
+	if alt_teclado == _ultima_altura_teclado_virtual:
+		return
+	_ultima_altura_teclado_virtual = alt_teclado
+	if panel_codigo == null or get_viewport() == null:
+		return
+	if alt_teclado > 0 and caja_codigo != null and caja_codigo.has_focus():
+		var pantalla := get_viewport().get_visible_rect().size
+		var escala_vp := float(DisplayServer.window_get_size().y) / maxf(1.0, pantalla.y)
+		var alt_vp := float(alt_teclado) / maxf(0.1, escala_vp)
+		var y_obj := maxf(MARGEN_PANTALLA, pantalla.y - alt_vp - panel_codigo.size.y - MARGEN_PANTALLA)
+		_mover_panel_codigo(Vector2(panel_codigo.position.x, y_obj))
+	else:
+		_mantener_panel_en_pantalla()
+
+
 func _mantener_panel_en_pantalla() -> void:
+	if panel_codigo == null or get_viewport() == null:
+		return
+	var pantalla: Vector2 = get_viewport().get_visible_rect().size
+	if pantalla.x <= 0.0 or pantalla.y <= 0.0:
+		return
+	panel_codigo.size = Vector2(
+		minf(panel_codigo.size.x, maxf(TAMANO_MINIMO_PANEL.x, pantalla.x - MARGEN_PANTALLA * 2.0)),
+		minf(panel_codigo.size.y, maxf(ALTO_PANEL_MINIMIZADO, pantalla.y - MARGEN_PANTALLA * 2.0))
+	)
 	_mover_panel_codigo(panel_codigo.position)
 
 

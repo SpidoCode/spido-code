@@ -1,17 +1,33 @@
 extends Node
 
 signal modo_cambiado(modo: DisplayServer.WindowMode)
+signal escala_cambiada(escala: float)
 
 const CONFIG_PATH := "user://display_settings.cfg"
 const DEFAULT_MODE := DisplayServer.WINDOW_MODE_MAXIMIZED
+const MIN_WINDOW_SIZE := Vector2i(1280, 720)
+const ESCALAS_VALIDAS := [1.0, 1.15, 1.30]
 
 var _ultimo_modo_ventana: DisplayServer.WindowMode = DEFAULT_MODE
+var _escala_ui: float = 1.0
+
+
+func es_movil() -> bool:
+	return OS.has_feature("android") or OS.has_feature("ios") or OS.has_feature("mobile")
 
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
+	if not es_movil():
+		_aplicar_minimo_ventana()
 	var config := ConfigFile.new()
 	if config.load(CONFIG_PATH) == OK:
+		var esc: Variant = config.get_value("pantalla", "escala_ui", 1.0)
+		if esc is float or esc is int:
+			_escala_ui = clampf(float(esc), 1.0, 1.30)
+		_aplicar_escala_servidor(_escala_ui)
+		if es_movil():
+			return
 		var ultimo: Variant = config.get_value("pantalla", "ultimo_modo_ventana", DEFAULT_MODE)
 		if _es_modo_ventana(ultimo):
 			_ultimo_modo_ventana = ultimo
@@ -22,7 +38,35 @@ func _ready() -> void:
 				_ultimo_modo_ventana = modo_norm
 			_aplicar_modo_servidor(modo_norm)
 			return
-	_aplicar_modo_servidor(DEFAULT_MODE)
+	if not es_movil():
+		_aplicar_modo_servidor(DEFAULT_MODE)
+
+
+func _aplicar_minimo_ventana() -> void:
+	var usable := DisplayServer.screen_get_usable_rect(DisplayServer.window_get_current_screen()).size
+	var min_w := mini(MIN_WINDOW_SIZE.x, maxi(800, usable.x))
+	var min_h := mini(MIN_WINDOW_SIZE.y, maxi(500, usable.y))
+	DisplayServer.window_set_min_size(Vector2i(min_w, min_h))
+
+
+func escala_ui_activa() -> float:
+	return _escala_ui
+
+
+func _aplicar_escala_servidor(escala: float) -> void:
+	if get_tree() != null and get_tree().root != null:
+		get_tree().root.content_scale_factor = escala
+
+
+func aplicar_escala_ui(escala: float) -> Error:
+	_escala_ui = clampf(escala, 1.0, 1.30)
+	_aplicar_escala_servidor(_escala_ui)
+	var config := ConfigFile.new()
+	config.load(CONFIG_PATH)
+	config.set_value("pantalla", "escala_ui", _escala_ui)
+	var err := config.save(CONFIG_PATH)
+	escala_cambiada.emit(_escala_ui)
+	return err
 
 
 func _normalizar_modo(modo: int) -> DisplayServer.WindowMode:
@@ -44,6 +88,7 @@ func _aplicar_modo_servidor(modo: DisplayServer.WindowMode) -> void:
 		return
 
 	DisplayServer.window_set_flag(DisplayServer.WINDOW_FLAG_BORDERLESS, false)
+	_aplicar_minimo_ventana()
 	DisplayServer.window_set_mode(modo)
 	if win != null:
 		win.borderless = false
@@ -62,6 +107,8 @@ func _aplicar_modo_servidor(modo: DisplayServer.WindowMode) -> void:
 
 
 func aplicar(modo: DisplayServer.WindowMode) -> Error:
+	if es_movil():
+		return OK
 	var modo_dest := _normalizar_modo(modo)
 	var anterior := modo_activo()
 	if _es_modo_ventana(anterior):
@@ -73,8 +120,10 @@ func aplicar(modo: DisplayServer.WindowMode) -> Error:
 
 	_aplicar_modo_servidor(modo_dest)
 	var config := ConfigFile.new()
+	config.load(CONFIG_PATH)
 	config.set_value("pantalla", "modo", modo_dest)
 	config.set_value("pantalla", "ultimo_modo_ventana", _ultimo_modo_ventana)
+	config.set_value("pantalla", "escala_ui", _escala_ui)
 	var err := config.save(CONFIG_PATH)
 	modo_cambiado.emit(modo_dest)
 	return err

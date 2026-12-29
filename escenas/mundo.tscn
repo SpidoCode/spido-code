@@ -15,6 +15,7 @@
 [ext_resource type="PackedScene" path="res://escenas/transmision_ada.tscn" id="13_ada"]
 [ext_resource type="PackedScene" path="res://escenas/archivo_ada.tscn" id="14_codice"]
 [ext_resource type="PackedScene" path="res://escenas/panel_tutorial.tscn" id="16_tutorial"]
+[ext_resource type="Script" path="res://script/camara_mundo.gd" id="17_camara"]
 
 [ext_resource type="Script" path="res://script/primary_button.gd" id="90_primary"]
 
@@ -621,15 +622,13 @@ theme_override_styles/panel = SubResource("StyleBoxFlat_txhqv")
 
 [node name="ModalTienda" type="PanelContainer" parent="CanvasLayer/PanelTienda" unique_id=1527895991]
 layout_mode = 1
-anchors_preset = 8
-anchor_left = 0.5
-anchor_top = 0.5
-anchor_right = 0.5
-anchor_bottom = 0.5
-offset_left = -480.0
-offset_top = -340.0
-offset_right = 480.0
-offset_bottom = 340.0
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = 24.0
+offset_top = 104.0
+offset_right = -24.0
+offset_bottom = -20.0
 grow_horizontal = 2
 grow_vertical = 2
 theme_override_styles/panel = SubResource("StyleBoxFlat_Modal")
@@ -847,6 +846,7 @@ horizontal_alignment = 1
 
 [node name="Camera3D" type="Camera3D" parent="." unique_id=173857337]
 transform = Transform3D(1, 0, 0, 0, 0.78639007, 0.61773026, 0, -0.61773026, 0.78639007, 3.2852306, 9.561415, 8.905344)
+script = ExtResource("17_camara")
 
 [node name="FondoEspacial" type="MeshInstance3D" parent="Camera3D" unique_id=1920698278]
 transform = Transform3D(0.9995616, -0.029166063, -0.005099421, 0.029163238, 0.9995746, -0.00062829256, 0.005115577, 0.00047934055, 0.99998695, -14.467957, 190.64882, -1010.8731)

@@ -3,6 +3,7 @@ extends VBoxContainer
 const PrimaryButton = preload("res://script/primary_button.gd")
 
 var selector: OptionButton
+var selector_escala: OptionButton
 var _modo_activo: Label
 var _ultimo_modo_mostrado := -1
 
@@ -39,6 +40,33 @@ func _ready() -> void:
 	atajos.text = "F11 o Alt+Enter · Alternar pantalla completa"
 	atajos.add_theme_font_size_override("font_size", 13)
 	add_child(atajos)
+
+	var lbl_escala := Label.new()
+	lbl_escala.text = "TAMAÑO DE TEXTO / UI"
+	lbl_escala.add_theme_font_size_override("font_size", 16)
+	add_child(lbl_escala)
+
+	selector_escala = OptionButton.new()
+	selector_escala.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	selector_escala.add_item("Normal (100%)", 100)
+	selector_escala.add_item("Grande (115%)", 115)
+	selector_escala.add_item("Muy grande (130%)", 130)
+	var escala_act_pct := int(round(DisplaySettings.escala_ui_activa() * 100.0))
+	var idx_esc := selector_escala.get_item_index(escala_act_pct)
+	if idx_esc >= 0:
+		selector_escala.select(idx_esc)
+	selector_escala.item_selected.connect(func(_idx: int):
+		var pct := selector_escala.get_selected_id()
+		DisplaySettings.aplicar_escala_ui(float(pct) / 100.0)
+	)
+	add_child(selector_escala)
+
+	var solo_movil: bool = DisplaySettings.has_method("es_movil") and DisplaySettings.es_movil()
+	titulo.visible = not solo_movil
+	_modo_activo.visible = not solo_movil
+	fila.visible = not solo_movil
+	atajos.visible = not solo_movil
+
 	if DisplaySettings.has_signal("modo_cambiado"):
 		DisplaySettings.modo_cambiado.connect(_on_modo_cambiado)
 	_sincronizar(DisplaySettings.modo_activo())
@@ -59,6 +87,15 @@ func _estilizar_selector(aplicar: Button) -> void:
 			flecha.set_pixel(14 - paso, paso + grosor, Color("#304E39"))
 	selector.add_theme_icon_override("arrow", ImageTexture.create_from_image(flecha))
 	PrimaryButton.apply(selector)
+	if selector_escala != null:
+		selector_escala.add_theme_stylebox_override("normal", aplicar.get_theme_stylebox("normal"))
+		selector_escala.add_theme_stylebox_override("disabled", aplicar.get_theme_stylebox("disabled"))
+		selector_escala.add_theme_font_override("font", aplicar.get_theme_font("font"))
+		selector_escala.add_theme_font_size_override("font_size", aplicar.get_theme_font_size("font_size"))
+		selector_escala.add_theme_constant_override("arrow_margin", 14)
+		selector_escala.add_theme_constant_override("modulate_arrow", 0)
+		selector_escala.add_theme_icon_override("arrow", ImageTexture.create_from_image(flecha))
+		PrimaryButton.apply(selector_escala)
 
 	var popup := selector.get_popup()
 	var tema := Theme.new()
@@ -82,6 +119,8 @@ func _estilizar_selector(aplicar: Button) -> void:
 	tema.set_color("font_hover_color", "PopupMenu", Color.WHITE)
 	tema.set_constant("v_separation", "PopupMenu", 10)
 	popup.theme = tema
+	if selector_escala != null:
+		selector_escala.get_popup().theme = tema
 
 func _on_modo_cambiado(modo: DisplayServer.WindowMode) -> void:
 	_ultimo_modo_mostrado = -1

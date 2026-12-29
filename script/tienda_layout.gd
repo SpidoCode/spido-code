@@ -121,9 +121,14 @@ static func renderizar_codemarket(
 	scroll_arbol.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	marco_arbol.add_child(scroll_arbol)
 
+	var centrador := CenterContainer.new()
+	centrador.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	centrador.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll_arbol.add_child(centrador)
+
 	var lienzo := Control.new()
 	lienzo.custom_minimum_size = Vector2(870, 305)
-	scroll_arbol.add_child(lienzo)
+	centrador.add_child(lienzo)
 
 	var nodos_tab: Array = ARBOL_TABS.get(tab_actual, [])
 	var pos_por_id: Dictionary = {}

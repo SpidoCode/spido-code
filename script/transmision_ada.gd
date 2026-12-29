@@ -17,12 +17,34 @@ var mensaje_pendiente: Dictionary = {}
 func _ready() -> void:
 	z_index = 100
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
-	posicion_visible = panel.position
-	posicion_oculta = posicion_visible + Vector2(0.0, -18.0)
+	if mensaje != null:
+		mensaje.visible_characters_behavior = TextServer.VC_CHARS_AFTER_SHAPING
+	_actualizar_posiciones_objetivo()
+	if get_viewport() != null:
+		get_viewport().size_changed.connect(_on_viewport_actualizado)
+	if DisplaySettings != null and DisplaySettings.has_signal("escala_cambiada"):
+		DisplaySettings.escala_cambiada.connect(func(_esc: float): _on_viewport_actualizado.call_deferred())
 	panel.position = posicion_oculta
 	panel.modulate.a = 0.0
 	panel.hide()
 	_actualizar_boton(false)
+
+
+func _actualizar_posiciones_objetivo() -> void:
+	var ancho_vp: float = 1920.0
+	if get_viewport() != null:
+		var rect := get_viewport().get_visible_rect()
+		if rect.size.x > 0.0:
+			ancho_vp = rect.size.x
+	var ancho_panel: float = maxf(panel.size.x, 320.0)
+	posicion_visible = Vector2(maxf(8.0, ancho_vp - ancho_panel - 20.0), 161.0)
+	posicion_oculta = posicion_visible + Vector2(0.0, -18.0)
+
+
+func _on_viewport_actualizado() -> void:
+	_actualizar_posiciones_objetivo()
+	if panel.visible:
+		panel.position = posicion_visible
 
 
 func mostrar_mensaje(texto: String, tipo: String = "objetivo", duracion: float = 7.0) -> void:
@@ -48,14 +70,18 @@ func mostrar_mensaje(texto: String, tipo: String = "objetivo", duracion: float =
 	elif tipo == "completado":
 		estado.text = "● MISION CUMPLIDA"
 
+	mensaje.visible_characters_behavior = TextServer.VC_CHARS_AFTER_SHAPING
 	mensaje.text = texto
-	mensaje.visible_characters = 0
+	mensaje.visible_characters = -1
 	panel.reset_size()
+	mensaje.visible_characters = 0
 	if cerrado_por_jugador:
 		mensaje.visible_characters = -1
 		return
 
 	panel.show()
+	_actualizar_posiciones_objetivo()
+	panel.position = posicion_oculta
 	_actualizar_boton(true)
 
 	tween_actual = create_tween()
@@ -68,7 +94,9 @@ func mostrar_mensaje(texto: String, tipo: String = "objetivo", duracion: float =
 		if mi_version != version_mensaje:
 			return
 		mensaje.visible_characters = cantidad
-		await get_tree().create_timer(0.018).timeout
+		await get_tree().create_timer(0.014).timeout
+	mensaje.visible_characters = -1
+	panel.reset_size()
 
 	await get_tree().create_timer(duracion).timeout
 	if mi_version == version_mensaje:
@@ -110,6 +138,8 @@ func establecer_panel_abierto(abierto: bool) -> void:
 		panel.show()
 		mensaje.visible_characters = -1
 		panel.reset_size()
+		_actualizar_posiciones_objetivo()
+		panel.position = posicion_oculta
 		tween_actual = create_tween()
 		tween_actual.set_parallel(true)
 		tween_actual.tween_property(panel, "position", posicion_visible, 0.28).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
@@ -122,6 +152,7 @@ func ocultar() -> void:
 	version_mensaje += 1
 	if tween_actual != null and tween_actual.is_valid():
 		tween_actual.kill()
+	_actualizar_posiciones_objetivo()
 	tween_actual = create_tween()
 	tween_actual.set_parallel(true)
 	tween_actual.tween_property(panel, "position", posicion_oculta, 0.3).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)

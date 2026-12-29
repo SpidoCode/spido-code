@@ -95,17 +95,22 @@ grow_horizontal = 2
 grow_vertical = 2
 color = Color(0, 0, 0, 0.72)
 
-[node name="Centro" type="CenterContainer" parent="."]
+[node name="Centro" type="MarginContainer" parent="."]
 layout_mode = 1
 anchors_preset = 15
 anchor_right = 1.0
 anchor_bottom = 1.0
+offset_left = 24.0
+offset_top = 104.0
+offset_right = -24.0
+offset_bottom = -20.0
 grow_horizontal = 2
 grow_vertical = 2
 
 [node name="PanelPrincipal" type="PanelContainer" parent="Centro"]
-custom_minimum_size = Vector2(1040, 640)
 layout_mode = 2
+size_flags_horizontal = 3
+size_flags_vertical = 3
 theme_override_styles/panel = SubResource("StyleBoxFlat_panel_tutorial")
 
 [node name="VBox" type="VBoxContainer" parent="Centro/PanelPrincipal"]
@@ -135,7 +140,6 @@ text = "CERRAR"
 layout_mode = 2
 
 [node name="ContenedorImagen" type="MarginContainer" parent="Centro/PanelPrincipal/VBox"]
-custom_minimum_size = Vector2(980, 490)
 layout_mode = 2
 size_flags_vertical = 3
 
