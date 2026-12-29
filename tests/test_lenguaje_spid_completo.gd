@@ -190,12 +190,18 @@ func ejecutar_suite() -> void:
 	)
 	_verificar(comp_while_for.get("ok", false), "for + while con minerales_en_nave() < 50 and/or compila correctamente")
 
-	# 11. Sensores espaciales pos_x() y pos_y()
+	# 11. Sensores espaciales pos_x() y pos_y() y sensores de minerales por color
 	var r_pos := await _ejecutar(
 		"if spid.pos_x() == 0 and spid.pos_y() == 0:\n" +
 		"    spid.norte(1)"
 	)
 	_verificar(r_pos.get("success", false) and comandos == [{"cmd": "norte", "steps": 1}], "spid.pos_x() y spid.pos_y() evaluables en condiciones")
+
+	var r_col := await _ejecutar(
+		"if spid.tipo_mineral() == \"ninguno\" and spid.verdes_en_nave() >= 0 and spid.morados_en_nave() >= 0 and spid.azules_en_nave() >= 0:\n" +
+		"    spid.este(1)"
+	)
+	_verificar(r_col.get("success", false) and comandos == [{"cmd": "este", "steps": 1}], "spid.tipo_mineral() y contadores por color en nave evaluables")
 
 	gestor.desbloquear_sintaxis("tamano_mundo")
 	_verificar(gestor.validar_codigo("for i in range(3):\n    break"), "break permitido al desbloquear 'tamano_mundo'")

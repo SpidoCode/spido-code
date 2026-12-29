@@ -57,6 +57,43 @@ const ARBOL_TABS := {
 }
 
 
+static func _puede_pagar(info: Dictionary, saldo_total: int, saldo_colores: Dictionary) -> bool:
+	var cc: Dictionary = info.get("cost_colors", {})
+	if not cc.is_empty() and not saldo_colores.is_empty():
+		for col in cc.keys():
+			if int(saldo_colores.get(col, 0)) < int(cc[col]):
+				return false
+		return true
+	var costo: int = int(info.get("cost", 0))
+	return saldo_total >= costo
+
+
+static func _texto_costo_corto(info: Dictionary) -> String:
+	var cc: Dictionary = info.get("cost_colors", {})
+	if not cc.is_empty():
+		var partes: Array[String] = []
+		if int(cc.get("verde", 0)) > 0:
+			partes.append("%dV" % int(cc["verde"]))
+		if int(cc.get("morado", 0)) > 0:
+			partes.append("%dM" % int(cc["morado"]))
+		if int(cc.get("azul", 0)) > 0:
+			partes.append("%dA" % int(cc["azul"]))
+		if not partes.is_empty():
+			return " · ".join(partes)
+	var costo: int = int(info.get("cost", 0))
+	return "%d Min." % costo
+
+
+static func _tiene_costo(info: Dictionary) -> bool:
+	var cc: Dictionary = info.get("cost_colors", {})
+	if not cc.is_empty():
+		for col in cc.keys():
+			if int(cc[col]) > 0:
+				return true
+		return false
+	return int(info.get("cost", 0)) > 0
+
+
 static func renderizar_codemarket(
 	destino: GridContainer,
 	estados_items: Dictionary,
@@ -65,7 +102,9 @@ static func renderizar_codemarket(
 	item_seleccionado: String,
 	on_tab_selected: Callable,
 	on_item_selected: Callable,
-	on_refresh: Callable
+	on_refresh: Callable,
+	saldo_colores: Dictionary = {},
+	on_open_codice: Callable = Callable()
 ) -> void:
 	if not is_instance_valid(destino):
 		return
@@ -172,7 +211,9 @@ static func renderizar_codemarket(
 		})
 		var desbloqueado: bool = bool(info.get("unlocked", false))
 		var prereq: bool = bool(info.get("prereq", false))
-		var costo: int = int(info.get("cost", 0))
+		var tiene_precio: bool = _tiene_costo(info)
+		var alcanzable: bool = _puede_pagar(info, minerales_nave, saldo_colores)
+		var texto_precio: String = _texto_costo_corto(info)
 		var es_seleccionado: bool = (item_id == id_activo)
 
 		var card_bg: Color = CARD_LOCKED
@@ -187,20 +228,20 @@ static func renderizar_codemarket(
 			estado_texto = "Comprado"
 			estado_bg = Color("223C2A")
 			estado_fg = GREEN_BRIGHT
-		elif prereq and costo > 0:
-			if minerales_nave >= costo:
+		elif prereq and tiene_precio:
+			if alcanzable:
 				card_bg = CARD_READY
 				borde_color = Color("CBD0D2")
-				estado_texto = "%d Min." % costo
+				estado_texto = texto_precio
 				estado_bg = Color("37404C")
 				estado_fg = TEXT
 			else:
 				card_bg = CARD_READY_WAIT
 				borde_color = GRAY_LIGHT
-				estado_texto = "%d Min." % costo
+				estado_texto = texto_precio
 				estado_bg = Color("2A313B")
 				estado_fg = TEXT_MUTED
-		elif costo == 0 and not desbloqueado:
+		elif not tiene_precio and not desbloqueado:
 			estado_texto = str(info.get("reason", "Por misión"))
 
 		if es_seleccionado:
@@ -291,12 +332,30 @@ static func renderizar_codemarket(
 
 	var sel_unlocked: bool = bool(info_sel.get("unlocked", false))
 	var sel_prereq: bool = bool(info_sel.get("prereq", false))
-	var sel_cost: int = int(info_sel.get("cost", 0))
+	var sel_tiene_costo: bool = _tiene_costo(info_sel)
+	var sel_alcanzable: bool = _puede_pagar(info_sel, minerales_nave, saldo_colores)
+	var sel_texto_costo: String = _texto_costo_corto(info_sel)
 	var sel_reason: String = str(info_sel.get("reason", "Bloqueado"))
 	var sel_fn: Callable = info_sel.get("fn", Callable())
+	var sel_codice: String = str(info_sel.get("codice_id", ""))
+
+	if not sel_codice.is_empty() and sel_unlocked and on_open_codice.is_valid():
+		var btn_codice := Button.new()
+		btn_codice.text = "Ver en Códice"
+		btn_codice.custom_minimum_size = Vector2(150, 52)
+		btn_codice.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		btn_codice.focus_mode = Control.FOCUS_NONE
+		btn_codice.add_theme_font_size_override("font_size", 14)
+		btn_codice.add_theme_color_override("font_color", TEXT)
+		btn_codice.add_theme_stylebox_override("normal", _estilo(TAB_INACTIVE, GRAY_BORDER, 2, 10, 2))
+		btn_codice.add_theme_stylebox_override("hover", _estilo(CARD_READY, Color("CBD0D2"), 2, 10, 2))
+		btn_codice.pressed.connect(func():
+			on_open_codice.call(sel_codice)
+		)
+		hbox_det.add_child(btn_codice)
 
 	var btn_comprar := Button.new()
-	btn_comprar.custom_minimum_size = Vector2(220, 52)
+	btn_comprar.custom_minimum_size = Vector2(230, 52)
 	btn_comprar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	btn_comprar.focus_mode = Control.FOCUS_NONE
 	btn_comprar.add_theme_font_size_override("font_size", 15)
@@ -307,12 +366,12 @@ static func renderizar_codemarket(
 		btn_comprar.text = "Comprado"
 		btn_comprar.disabled = true
 		btn_comprar.add_theme_stylebox_override("disabled", _estilo(CARD_BOUGHT, GREEN, 2, 10, 0))
-	elif not sel_prereq or sel_cost == 0:
+	elif not sel_prereq or not sel_tiene_costo:
 		btn_comprar.text = sel_reason
 		btn_comprar.disabled = true
 		btn_comprar.add_theme_stylebox_override("disabled", _estilo(TAB_INACTIVE, GRAY_BORDER, 2, 10, 0))
-	elif minerales_nave >= sel_cost and sel_fn.is_valid():
-		btn_comprar.text = "Comprar · %d Min." % sel_cost
+	elif sel_alcanzable and sel_fn.is_valid():
+		btn_comprar.text = "Comprar · %s" % sel_texto_costo
 		btn_comprar.add_theme_stylebox_override("normal", _estilo(GREEN, GREEN_BRIGHT, 2, 10, 2))
 		btn_comprar.add_theme_stylebox_override("hover", _estilo(GREEN_BRIGHT, Color.WHITE, 2, 10, 2))
 		btn_comprar.add_theme_stylebox_override("pressed", _estilo(GREEN.darkened(0.1), GREEN_BRIGHT, 2, 10, 0))
@@ -321,7 +380,7 @@ static func renderizar_codemarket(
 			on_refresh.call()
 		)
 	else:
-		btn_comprar.text = "Requiere %d Min." % sel_cost
+		btn_comprar.text = "Falta: %s" % sel_texto_costo
 		btn_comprar.disabled = true
 		btn_comprar.add_theme_stylebox_override("disabled", _estilo(TAB_INACTIVE, GRAY_BORDER, 2, 10, 0))
 

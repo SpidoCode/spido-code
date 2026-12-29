@@ -32,6 +32,10 @@ const SENSORES_SIN_PARENTESIS := [
 	"spid.minerales_en_rover", "minerales_en_rover",
 	"spid.tamano_mundo", "tamano_mundo",
 	"spid.valor_mineral", "valor_mineral",
+	"spid.tipo_mineral", "tipo_mineral",
+	"spid.verdes_en_nave", "verdes_en_nave",
+	"spid.morados_en_nave", "morados_en_nave",
+	"spid.azules_en_nave", "azules_en_nave",
 	"spid.pos_x", "pos_x",
 	"spid.pos_y", "pos_y"
 ]
@@ -257,6 +261,10 @@ func _es_expresion_valida(expr: String) -> bool:
 		"spid.tiene_espacio()", "tiene_espacio()",
 		"spid.en_base()", "en_base()",
 		"spid.valor_mineral()", "valor_mineral()",
+		"spid.tipo_mineral()", "tipo_mineral()",
+		"spid.verdes_en_nave()", "verdes_en_nave()",
+		"spid.morados_en_nave()", "morados_en_nave()",
+		"spid.azules_en_nave()", "azules_en_nave()",
 		"spid.pos_x()", "pos_x()",
 		"spid.pos_y()", "pos_y()"
 	]:
@@ -422,6 +430,29 @@ func _evaluar_expresion(expr: String, variables_env: Dictionary, resultado: Dict
 			var spid = root.current_scene.find_child("Spid", true, false)
 			if spid != null and spid.has_method("valor_mineral"):
 				val = spid.valor_mineral()
+		return {"ok": true, "val": val}
+
+	if limpia_lower in ["spid.tipo_mineral()", "tipo_mineral()"]:
+		var val := "ninguno"
+		var root := Engine.get_main_loop() as SceneTree
+		if root != null and root.current_scene != null:
+			var spid = root.current_scene.find_child("Spid", true, false)
+			if spid != null and spid.has_method("tipo_mineral"):
+				val = spid.tipo_mineral()
+		return {"ok": true, "val": val}
+
+	if limpia_lower in ["spid.verdes_en_nave()", "verdes_en_nave()", "spid.morados_en_nave()", "morados_en_nave()", "spid.azules_en_nave()", "azules_en_nave()"]:
+		var val := 0
+		var root := Engine.get_main_loop() as SceneTree
+		if root != null and root.current_scene != null:
+			var interfaz = root.current_scene.get_node_or_null("CanvasLayer")
+			if interfaz != null and "nave_colores" in interfaz:
+				if "verdes" in limpia_lower:
+					val = int(interfaz.nave_colores.get("verde", 0))
+				elif "morados" in limpia_lower:
+					val = int(interfaz.nave_colores.get("morado", 0))
+				else:
+					val = int(interfaz.nave_colores.get("azul", 0))
 		return {"ok": true, "val": val}
 
 	if limpia_lower in ["spid.pos_x()", "pos_x()"]:

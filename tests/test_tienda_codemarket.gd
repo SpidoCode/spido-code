@@ -46,17 +46,20 @@ func ejecutar() -> void:
 		var barra_tabs: HBoxContainer = raiz.get_child(0)
 		_verificar(barra_tabs.get_child_count() == 3, "barra superior tiene 3 pestañas (Terreno, Hardware, Código)")
 
-	# 3. Verificar compra y persistencia de Hardware por niveles en interfaz
-	ui.minerales_nave = 200
+	# 3. Verificar compra y persistencia de Hardware por niveles con costos combinados por color
+	ui.nave_colores = {"verde": 200, "morado": 50, "azul": 20}
+	ui.minerales_nave = 270
 	ui._comprar_hardware("spid_capacity")
 	ui._comprar_hardware("ship_capacity")
 	ui._comprar_hardware("refinery_mult")
 	_verificar(ui.CAPACIDAD_SPID == 20, "spid_capacity Nv.1 sube CAPACIDAD_SPID a 20")
 	_verificar(ui.CAPACIDAD_NAVE == 250, "ship_capacity Nv.1 sube CAPACIDAD_NAVE a 250")
 	_verificar(is_equal_approx(ui.multiplicador_refinado, 1.25), "refinery_mult Nv.1 sube multiplicador a 1.25x")
+	_verificar(int(ui.nave_colores["verde"]) == 115 and int(ui.nave_colores["morado"]) == 40, "descuenta correctamente verdes y morados por separado")
 	var guardado: Dictionary = ui.get_progress_state()
 	var hw_guardado: Dictionary = guardado.get("hardware_upgrades", {})
 	_verificar(int(hw_guardado.get("spid_capacity", 0)) == 1 and int(hw_guardado.get("ship_capacity", 0)) == 1 and int(hw_guardado.get("refinery_mult", 0)) == 1, "hardware_upgrades persiste todos los niveles")
+	_verificar(guardado.get("minerals_by_color", {}).get("morado", -1) == 40, "minerals_by_color persiste el inventario por color")
 
 	# Limpieza de memoria para evitar leaked instances
 	for c in grid.get_children():

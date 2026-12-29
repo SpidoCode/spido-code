@@ -103,10 +103,26 @@ const CONOCIMIENTOS := {
 	"sensores": {
 		"nombre": "Sensores del Spid",
 		"categoria": "Comandos",
-		"descripcion": "Sensores integrados para evaluar el entorno, carga, valor del mineral y coordenadas en tiempo real.",
-		"sintaxis": "spid.hay_mineral()\nspid.valor_mineral()\nspid.tiene_espacio()\nspid.en_base()\nspid.minerales_en_spid()\nspid.minerales_en_nave()\nspid.pos_x()\nspid.pos_y()\nspid.tamano_mundo()",
-		"ejemplo": "# Priorizar morados/azules y volver a base por coordenadas:\nif spid.hay_mineral() and spid.valor_mineral() >= 3:\n    spid.minar()\nwhile spid.pos_x() > 0:\n    spid.oeste()\nwhile spid.pos_y() > 0:\n    spid.sur()",
+		"descripcion": "Sensores integrados para evaluar el entorno, carga, valor/color del mineral y coordenadas en tiempo real.",
+		"sintaxis": "spid.hay_mineral()\nspid.valor_mineral()\nspid.tipo_mineral()\nspid.tiene_espacio()\nspid.en_base()\nspid.verdes_en_nave()\nspid.morados_en_nave()\nspid.azules_en_nave()\nspid.pos_x()\nspid.pos_y()\nspid.tamano_mundo()",
+		"ejemplo": "# Priorizar el color que más falte en la nave:\nif spid.tipo_mineral() == \"azul\" or spid.morados_en_nave() < 20:\n    spid.minar()\nwhile spid.pos_x() > 0:\n    spid.oeste()\nwhile spid.pos_y() > 0:\n    spid.sur()",
 		"errores": "Olvidar los paréntesis '()' al llamar al sensor, o usar '=' en lugar de '==' al comparar."
+	},
+	"telemetria": {
+		"nombre": "Telemetría y Control de Bucles",
+		"categoria": "Control",
+		"descripcion": "Consulta el tamaño del sector con spid.tamano_mundo() y controla el flujo de tus bucles con 'break' (salir del bucle) y 'continue' (saltar a la siguiente vuelta).",
+		"sintaxis": "limite = spid.tamano_mundo()\nfor i in range(limite):\n    if not spid.tiene_espacio():\n        break",
+		"ejemplo": "for paso in range(spid.tamano_mundo() * 2):\n    if spid.hay_mineral():\n        spid.minar()\n    if not spid.tiene_espacio():\n        break\n    spid.norte()",
+		"errores": "Usar 'break' o 'continue' fuera de un bucle for o while."
+	},
+	"protocolo_maestro": {
+		"nombre": "Protocolo Maestro (Tolva Autónoma)",
+		"categoria": "Control",
+		"descripcion": "Usa spid.tiene_espacio() para patrullar el mapa continuamente y regresar a la base solo cuando la tolva esté llena.",
+		"sintaxis": "while spid.tiene_espacio():\n    ...",
+		"ejemplo": "while True:\n    while spid.tiene_espacio() and spid.pos_y() < spid.tamano_mundo():\n        if spid.hay_mineral():\n            spid.minar()\n        spid.norte()\n    while spid.pos_y() > 0:\n        spid.sur()\n    spid.transferir()",
+		"errores": "Olvidar regresar a la base (0, 0) antes de llamar a spid.transferir()."
 	}
 }
 
@@ -156,6 +172,8 @@ var estilo_concepto_selected: StyleBoxFlat
 var estilo_concepto_cifrado: StyleBoxFlat
 var botones_por_id: Dictionary = {}
 var _tween_feedback: Tween
+var _boton_copiar_ejemplo: Button
+var _ejemplo_actual: String = ""
 
 
 func _ready() -> void:
@@ -170,6 +188,32 @@ func _ready() -> void:
 		btn_teclado.pressed.connect(_cambiar_categoria.bind("Teclado"))
 	$Centro/PanelPrincipal/VBox/Cabecera/BotonCerrar.pressed.connect(cerrar)
 	_construir_teclado()
+	_crear_boton_copiar_ejemplo()
+
+
+func _crear_boton_copiar_ejemplo() -> void:
+	var detalle := get_node_or_null("Centro/PanelPrincipal/VBox/Cuerpo/ColumnaDerecha/Scroll/Detalle")
+	if detalle == null or txt_ejemplo == null:
+		return
+	_boton_copiar_ejemplo = Button.new()
+	_boton_copiar_ejemplo.text = "COPIAR EJEMPLO"
+	_boton_copiar_ejemplo.custom_minimum_size = Vector2(180, 36)
+	_boton_copiar_ejemplo.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	_boton_copiar_ejemplo.add_theme_font_size_override("font_size", 13)
+	_boton_copiar_ejemplo.add_theme_color_override("font_color", Color("F4F6F2"))
+	_boton_copiar_ejemplo.add_theme_stylebox_override("normal", _crear_estilo_teclado(Color("4A7B56"), Color("6FAF78")))
+	_boton_copiar_ejemplo.add_theme_stylebox_override("hover", _crear_estilo_teclado(Color("6FAF78"), Color("8BCB91")))
+	_boton_copiar_ejemplo.pressed.connect(func():
+		if not _ejemplo_actual.is_empty():
+			DisplayServer.clipboard_set(_ejemplo_actual)
+			_boton_copiar_ejemplo.text = "¡COPIADO AL PORTAPAPELES!"
+			get_tree().create_timer(1.5).timeout.connect(func():
+				if is_instance_valid(_boton_copiar_ejemplo):
+					_boton_copiar_ejemplo.text = "COPIAR EJEMPLO"
+			)
+	)
+	detalle.add_child(_boton_copiar_ejemplo)
+	detalle.move_child(_boton_copiar_ejemplo, txt_ejemplo.get_index() + 1)
 
 
 func _habilitar_seleccion_texto() -> void:
@@ -239,6 +283,16 @@ func _inicializar_estilos_conceptos() -> void:
 func abrir() -> void:
 	show()
 	_cambiar_categoria("Fundamentos")
+
+
+func abrir_concepto(id_clave: String) -> void:
+	show()
+	if CONOCIMIENTOS.has(id_clave):
+		var cat: String = str(CONOCIMIENTOS[id_clave].get("categoria", "Fundamentos"))
+		_cambiar_categoria(cat)
+		_seleccionar_concepto(id_clave)
+	else:
+		_cambiar_categoria("Fundamentos")
 
 
 func cerrar() -> void:
@@ -339,9 +393,16 @@ func _seleccionar_concepto(id_clave: String) -> void:
 		label_estado.modulate = Color(0.7608024, 0.9369633, 0.7753063)
 		txt_descripcion.text = datos.get("descripcion", "")
 		txt_sintaxis.text = "[code]" + datos.get("sintaxis", "") + "[/code]"
-		txt_ejemplo.text = "[code]" + datos.get("ejemplo", "") + "[/code]"
+		_ejemplo_actual = str(datos.get("ejemplo", ""))
+		txt_ejemplo.text = "[code]" + _ejemplo_actual + "[/code]"
 		txt_errores.text = datos.get("errores", "")
+		if _boton_copiar_ejemplo != null:
+			_boton_copiar_ejemplo.visible = not _ejemplo_actual.is_empty()
+			_boton_copiar_ejemplo.text = "COPIAR EJEMPLO"
 	else:
+		_ejemplo_actual = ""
+		if _boton_copiar_ejemplo != null:
+			_boton_copiar_ejemplo.visible = false
 		label_titulo.text = datos.get("nombre", "").to_upper() + " - ENCRIPTADO"
 		label_estado.text = "ESTADO: ARCHIVO CIFRADO"
 		label_estado.modulate = Color(0.9, 0.4, 0.4)

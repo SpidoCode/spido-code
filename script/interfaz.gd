@@ -97,6 +97,13 @@ const HARDWARE_CONFIG := {
 		"titulo": "TALADRO DE PRECISIÓN",
 		"valores": [3.0, 1.5, 1.0, 0.6, 0.35, 0.2],
 		"costos": [15, 35, 75, 160, 350],
+		"costos_colores": [
+			{"verde": 15},
+			{"verde": 25, "morado": 8},
+			{"verde": 45, "morado": 18, "azul": 4},
+			{"verde": 90, "morado": 40, "azul": 12},
+			{"verde": 180, "morado": 85, "azul": 30}
+		],
 		"desc": "Reduce el tiempo de extracción del taladro (actual: %.2fs)."
 	},
 	"move_speed": {
@@ -104,6 +111,13 @@ const HARDWARE_CONFIG := {
 		"titulo": "MOTORES DE TRACCIÓN",
 		"valores": [0.40, 0.30, 0.22, 0.15, 0.10, 0.06],
 		"costos": [20, 45, 90, 200, 450],
+		"costos_colores": [
+			{"verde": 20},
+			{"verde": 30, "morado": 10},
+			{"verde": 55, "morado": 22, "azul": 6},
+			{"verde": 110, "morado": 50, "azul": 16},
+			{"verde": 220, "morado": 100, "azul": 40}
+		],
 		"desc": "Aumenta la velocidad de desplazamiento de Spid (actual: %.2fs/casilla)."
 	},
 	"spid_capacity": {
@@ -111,6 +125,13 @@ const HARDWARE_CONFIG := {
 		"titulo": "TOLVA DE CARGA",
 		"valores": [10, 20, 35, 60, 100, 200],
 		"costos": [25, 60, 130, 280, 600],
+		"costos_colores": [
+			{"verde": 25},
+			{"verde": 40, "morado": 14},
+			{"verde": 75, "morado": 30, "azul": 10},
+			{"verde": 140, "morado": 65, "azul": 22},
+			{"verde": 280, "morado": 130, "azul": 50}
+		],
 		"desc": "Amplía la capacidad de carga de Spid para rutas largas (actual: %d)."
 	},
 	"ship_capacity": {
@@ -118,6 +139,13 @@ const HARDWARE_CONFIG := {
 		"titulo": "BODEGA DE LA NAVE",
 		"valores": [100, 250, 600, 1500, 4000, 10000],
 		"costos": [30, 80, 180, 400, 900],
+		"costos_colores": [
+			{"verde": 30},
+			{"verde": 50, "morado": 18},
+			{"verde": 100, "morado": 40, "azul": 15},
+			{"verde": 200, "morado": 90, "azul": 35},
+			{"verde": 400, "morado": 180, "azul": 75}
+		],
 		"desc": "Amplía el almacenamiento máximo de minerales en la nave (actual: %d)."
 	},
 	"refinery_mult": {
@@ -125,12 +153,22 @@ const HARDWARE_CONFIG := {
 		"titulo": "REFINADOR CUÁNTICO",
 		"valores": [1.0, 1.25, 1.5, 2.0, 2.5, 3.0],
 		"costos": [40, 100, 220, 500, 1100],
-		"desc": "Multiplica el valor obtenido al transferir minerales a la nave (actual: %.2fx)."
+		"costos_colores": [
+			{"verde": 30, "morado": 10},
+			{"verde": 60, "morado": 25, "azul": 6},
+			{"verde": 120, "morado": 55, "azul": 18},
+			{"verde": 250, "morado": 110, "azul": 45},
+			{"verde": 500, "morado": 220, "azul": 95}
+		],
+		"desc": "Multiplica los cristales obtenidos al transferir minerales a la nave (actual: %.2fx)."
 	}
 }
 
 var minerales_nave : int = 0
 var minerales_spid : int = 0
+var tolva_colores: Dictionary = {"verde": 0, "morado": 0, "azul": 0}
+var nave_colores: Dictionary = {"verde": 0, "morado": 0, "azul": 0}
+var _codice_mostrado_por_id: Dictionary = {}
 
 # --- REFERENCIAS A LOS CONTADORES VISUALES ---
 @export var label_nave : Label
@@ -202,6 +240,21 @@ const PRECIOS = {
 	"mineria_rapida": 15
 }
 
+const PRECIOS_COLOR := {
+	"mapa": {"verde": 1},
+	"casillas_extra": {"verde": 10},
+	"mapa_3x3": {"verde": 18, "morado": 4},
+	"sector_3x3": {"verde": 25, "morado": 8},
+	"telemetria": {"verde": 35, "morado": 12},
+	"sector_4x3": {"verde": 50, "morado": 18, "azul": 4},
+	"sector_4x4": {"verde": 75, "morado": 28, "azul": 8},
+	"sector_5x4": {"verde": 110, "morado": 45, "azul": 14},
+	"sector_5x5": {"verde": 160, "morado": 70, "azul": 22},
+	"protocolo_maestro": {"verde": 220, "morado": 95, "azul": 35},
+	"sector_6x6": {"verde": 350, "morado": 150, "azul": 60},
+	"sector_8x8": {"verde": 700, "morado": 320, "azul": 140}
+}
+
 func _ready() -> void:
 	_estandarizar_botones_cerrar()
 	barra_codigo.gui_input.connect(_on_barra_codigo_gui_input)
@@ -253,7 +306,10 @@ func _ready() -> void:
 	actualizar_mejoras_visual()
 	# Conectamos la señal dspid a una nueva función de la interfaz
 	if mi_spid != null:
-		mi_spid.mineral_recolectado.connect(_sumar_minerales_spid)
+		if mi_spid.has_signal("mineral_recolectado_detalle"):
+			mi_spid.mineral_recolectado_detalle.connect(_sumar_mineral_color)
+		else:
+			mi_spid.mineral_recolectado.connect(_sumar_minerales_spid)
 	if panel_archivo != null:
 		panel_archivo.cerrado.connect(_on_archivo_cerrado)
 	if panel_tutorial != null:
@@ -820,8 +876,13 @@ func _on_boton_cerrar_pressed() -> void:
 	
 func actualizar_contadores() -> void:
 	if label_nave != null:
-		#Nave
-		label_nave.text = ": " + str(minerales_nave) + "/" + str(CAPACIDAD_NAVE)
+		var v := int(nave_colores.get("verde", 0))
+		var m := int(nave_colores.get("morado", 0))
+		var a := int(nave_colores.get("azul", 0))
+		if m > 0 or a > 0:
+			label_nave.text = ": %dV %dM %dA (%d/%d)" % [v, m, a, minerales_nave, CAPACIDAD_NAVE]
+		else:
+			label_nave.text = ": " + str(minerales_nave) + "/" + str(CAPACIDAD_NAVE)
 	if label_spid != null:
 		#Spid
 		label_spid.text = ": " + str(minerales_spid) + "/" + str(CAPACIDAD_SPID)
@@ -857,11 +918,22 @@ func aplicar_progreso(progress: Dictionary) -> void:
 		0,
 		int(progress.get("minerals_ship", 0))
 	)
+	var by_color = progress.get("minerals_by_color", {})
+	if typeof(by_color) == TYPE_DICTIONARY and not by_color.is_empty():
+		nave_colores["verde"] = maxi(0, int(by_color.get("verde", 0)))
+		nave_colores["morado"] = maxi(0, int(by_color.get("morado", 0)))
+		nave_colores["azul"] = maxi(0, int(by_color.get("azul", 0)))
+		var suma_c := int(nave_colores["verde"]) + int(nave_colores["morado"]) + int(nave_colores["azul"])
+		if suma_c > 0:
+			minerales_nave = suma_c
+	else:
+		nave_colores = {"verde": minerales_nave, "morado": 0, "azul": 0}
 
 	minerales_spid = maxi(
 		0,
 		int(progress.get("minerals_spid", 0))
 	)
+	tolva_colores = {"verde": minerales_spid, "morado": 0, "azul": 0}
 
 	var hardware = progress.get("hardware_upgrades", {})
 	if typeof(hardware) == TYPE_DICTIONARY:
@@ -902,6 +974,7 @@ func get_progress_state() -> Dictionary:
 	return {
 		"minerals_ship": minerales_nave,
 		"minerals_spid": minerales_spid,
+		"minerals_by_color": nave_colores.duplicate(true),
 		"map_tier": mundo.get_map_tier() if mundo != null else 0,
 		"unlocked_syntax": GestorSintaxis.get_sintaxis_desbloqueada(),
 		"current_mission_id": MissionService.objective_id,
@@ -1264,7 +1337,13 @@ func _renderizar_centro_mejoras() -> void:
 		return
 
 	if is_instance_valid(label_saldo_tienda):
-		label_saldo_tienda.text = "Saldo en Nave: %d Minerales" % minerales_nave
+		label_saldo_tienda.text = "Nave: %d Verdes · %d Morados · %d Azules (Cap: %d/%d)" % [
+			int(nave_colores.get("verde", 0)),
+			int(nave_colores.get("morado", 0)),
+			int(nave_colores.get("azul", 0)),
+			minerales_nave,
+			CAPACIDAD_NAVE
+		]
 
 	for child in grid_mejoras.get_children():
 		child.queue_free()
@@ -1449,10 +1528,39 @@ func _renderizar_centro_mejoras() -> void:
 				motivo_bloqueo = "Tras Barrido"
 				fn_compra = Callable(self, "_on_button_protocolo_maestro_pressed")
 
+		var mapa_precios_id := {
+			"EXPANSION_1": "mapa",
+			"EXPANSION_2": "casillas_extra",
+			"EXPANSION_3": "mapa_3x3",
+			"SECTOR_4X3": "sector_4x3",
+			"SECTOR_4X4": "sector_4x4",
+			"SECTOR_5X4": "sector_5x4",
+			"SECTOR_5X5": "sector_5x5",
+			"SECTOR_6X6": "sector_6x6",
+			"SECTOR_8X8": "sector_8x8",
+			"VARIABLES": "sector_3x3",
+			"TELEMETRIA": "telemetria",
+			"PROTOCOLO_MAESTRO": "protocolo_maestro"
+		}
+		var mapa_codice_id := {
+			"BUCLE_WHILE": "bucle_while",
+			"CONDICIONAL_IF": "condicional_if",
+			"BUCLE_FOR": "bucle_for",
+			"VARIABLES": "variable",
+			"TELEMETRIA": "telemetria",
+			"SECTOR_4X3": "lista",
+			"SECTOR_4X4": "funcion",
+			"SECTOR_5X4": "funcion",
+			"PROTOCOLO_MAESTRO": "protocolo_maestro"
+		}
+		var clave_precio: String = str(mapa_precios_id.get(item.id, ""))
+		var costo_colores: Dictionary = PRECIOS_COLOR.get(clave_precio, {})
 		estados_items[item.id] = {
 			"title": item.fase,
 			"desc": item.desc,
 			"cost": item.costo,
+			"cost_colors": costo_colores,
+			"codice_id": str(mapa_codice_id.get(item.id, "")),
 			"unlocked": ya_desbloqueado,
 			"prereq": prerrequisito,
 			"reason": motivo_bloqueo,
@@ -1463,15 +1571,18 @@ func _renderizar_centro_mejoras() -> void:
 		var cfg: Dictionary = HARDWARE_CONFIG[hw_clave]
 		var nivel: int = int(hardware_niveles.get(hw_clave, 0))
 		var costos: Array = cfg["costos"]
+		var costos_col: Array = cfg.get("costos_colores", [])
 		var valores: Array = cfg["valores"]
 		var max_nivel: int = costos.size()
 		var al_maximo: bool = nivel >= max_nivel
 		var valor_actual = valores[mini(nivel, valores.size() - 1)]
 		var costo_sig: int = 0 if al_maximo else int(costos[nivel])
+		var costo_col_sig: Dictionary = {} if (al_maximo or nivel >= costos_col.size()) else costos_col[nivel]
 		estados_items[str(cfg["item_id"])] = {
 			"title": "%s (Nv. %d/%d)" % [str(cfg["titulo"]), nivel, max_nivel],
 			"desc": str(cfg["desc"]) % valor_actual,
 			"cost": costo_sig,
+			"cost_colors": costo_col_sig,
 			"unlocked": al_maximo,
 			"prereq": not al_maximo,
 			"reason": "Nivel Máx.",
@@ -1491,7 +1602,10 @@ func _renderizar_centro_mejoras() -> void:
 			_tienda_item_seleccionado = id_nuevo
 			_renderizar_centro_mejoras(),
 		func():
-			_renderizar_centro_mejoras()
+			_renderizar_centro_mejoras(),
+		nave_colores,
+		func(codice_id: String):
+			_abrir_codice_concepto(codice_id)
 	)
 
 func intentar_compra(item_id: String, boton: Button, linea_conectora: CanvasItem) -> void:
@@ -1527,10 +1641,71 @@ func intentar_compra(item_id: String, boton: Button, linea_conectora: CanvasItem
 				4.0
 			)
 		
-func _sumar_minerales_spid(cantidad: int) -> void:
-	minerales_spid = mini(minerales_spid + cantidad, CAPACIDAD_SPID)
+func _puede_pagar_color(cost_dict: Dictionary) -> bool:
+	for col in cost_dict.keys():
+		if int(nave_colores.get(col, 0)) < int(cost_dict[col]):
+			return false
+	return true
+
+
+func _pagar_color(cost_dict: Dictionary) -> void:
+	for col in cost_dict.keys():
+		var actual: int = int(nave_colores.get(col, 0))
+		nave_colores[col] = maxi(0, actual - int(cost_dict[col]))
+	minerales_nave = int(nave_colores["verde"]) + int(nave_colores["morado"]) + int(nave_colores["azul"])
+
+
+func _texto_costo(cost_dict: Dictionary) -> String:
+	var partes: Array[String] = []
+	if int(cost_dict.get("verde", 0)) > 0:
+		partes.append("%d Verdes" % int(cost_dict["verde"]))
+	if int(cost_dict.get("morado", 0)) > 0:
+		partes.append("%d Morados" % int(cost_dict["morado"]))
+	if int(cost_dict.get("azul", 0)) > 0:
+		partes.append("%d Azules" % int(cost_dict["azul"]))
+	return ", ".join(partes)
+
+
+func _abrir_codice_concepto(id_clave: String, solo_primera_vez: bool = false) -> void:
+	if panel_archivo == null or id_clave.is_empty():
+		return
+	if solo_primera_vez:
+		if _codice_mostrado_por_id.get(id_clave, false):
+			return
+		_codice_mostrado_por_id[id_clave] = true
+	if panel_tienda != null and panel_tienda.visible:
+		panel_tienda.hide()
+		if boton_tienda != null:
+			boton_tienda.text = "MEJORAS"
+			boton_tienda.show()
+	if boton_archivo != null:
+		boton_archivo.show()
+	if boton_tutorial != null:
+		boton_tutorial.show()
+	if boton_fases != null:
+		boton_fases.show()
+	if panel_codigo != null:
+		panel_codigo.hide()
+	if panel_archivo.has_method("abrir_concepto"):
+		panel_archivo.abrir_concepto(id_clave)
+	elif panel_archivo.has_method("abrir"):
+		panel_archivo.abrir()
+
+
+func _sumar_mineral_color(tipo: String, valor: int) -> void:
+	var espacio := CAPACIDAD_SPID - minerales_spid
+	if espacio <= 0:
+		return
+	var tipo_norm := tipo if tipo in ["verde", "morado", "azul"] else "verde"
+	var agregado := mini(maxi(1, valor), espacio)
+	tolva_colores[tipo_norm] = int(tolva_colores.get(tipo_norm, 0)) + agregado
+	minerales_spid = mini(minerales_spid + agregado, CAPACIDAD_SPID)
 	actualizar_contadores()
 	_solicitar_guardado_progreso()
+
+
+func _sumar_minerales_spid(cantidad: int) -> void:
+	_sumar_mineral_color("verde", cantidad)
 	
 func procesar_transferencia() -> Dictionary:
 	if mi_spid == null:
@@ -1573,12 +1748,21 @@ func procesar_transferencia() -> Dictionary:
 		minerales_spid,
 		espacio_disponible
 	)
-	var valor_acreditado := mini(
-		espacio_disponible,
-		maxi(cantidad_transferida, int(round(float(cantidad_transferida) * multiplicador_refinado)))
-	)
+	var por_entregar := cantidad_transferida
+	for col in ["azul", "morado", "verde"]:
+		if por_entregar <= 0:
+			break
+		var en_tolva := int(tolva_colores.get(col, 0))
+		if en_tolva <= 0:
+			continue
+		var toma := mini(en_tolva, por_entregar)
+		tolva_colores[col] = en_tolva - toma
+		por_entregar -= toma
+		var espacio_rest := CAPACIDAD_NAVE - (int(nave_colores["verde"]) + int(nave_colores["morado"]) + int(nave_colores["azul"]))
+		var acreditado := mini(espacio_rest, maxi(toma, int(round(float(toma) * multiplicador_refinado))))
+		nave_colores[col] = int(nave_colores.get(col, 0)) + acreditado
 
-	minerales_nave += valor_acreditado
+	minerales_nave = int(nave_colores["verde"]) + int(nave_colores["morado"]) + int(nave_colores["azul"])
 	minerales_spid -= cantidad_transferida
 
 	if mi_spid != null and mi_spid.has_method("animar_transferencia"):
@@ -1656,16 +1840,17 @@ func _on_button_expansion_1_pressed() -> void:
 	if mundo != null and mundo.corredor_1x3_desbloqueado:
 		return
 
-	if minerales_nave < costo:
+	var cost_dict: Dictionary = PRECIOS_COLOR.get("mapa", {"verde": 1})
+	if not _puede_pagar_color(cost_dict):
 		transmision_ada.mostrar_mensaje(
-			"Minerales insuficientes en la nave. Requiere %d mineral (tienes %d)." % [costo, minerales_nave],
+			"Minerales insuficientes en la nave. Requiere %s." % _texto_costo(cost_dict),
 			"error",
 			4.0
 		)
 		return
 
 	if mundo != null and mundo.expandir_corredor_1x3():
-		minerales_nave -= costo
+		_pagar_color(cost_dict)
 		actualizar_contadores()
 		actualizar_mejoras_visual()
 		MissionService.iniciar_ruta_calibracion()
@@ -1688,12 +1873,12 @@ func _on_button_expansion_2_pressed() -> void:
 	if CodeExecutor.ejecutando:
 		transmision_ada.mostrar_mensaje("Espera a que termine el programa antes de expandir el mapa.", "error")
 		return
-	var costo: int = PRECIOS["casillas_extra"]
-	if minerales_nave < costo:
-		transmision_ada.mostrar_mensaje("Necesitas 10 minerales en la nave. Recolecta y transfiere más minerales antes de comprar.", "error")
+	var cost_dict: Dictionary = PRECIOS_COLOR.get("casillas_extra", {"verde": 10})
+	if not _puede_pagar_color(cost_dict):
+		transmision_ada.mostrar_mensaje("Necesitas %s en la nave antes de comprar." % _texto_costo(cost_dict), "error")
 		return
 	if mundo.expandir_tres_casillas():
-		minerales_nave -= costo
+		_pagar_color(cost_dict)
 		actualizar_contadores()
 		MissionService.registrar_compra_casillas()
 		actualizar_mejoras_visual()
@@ -1703,6 +1888,7 @@ func _on_button_expansion_2_pressed() -> void:
 			"completado",
 			6.0
 		)
+		_abrir_codice_concepto("condicional_if", true)
 
 
 func _on_button_expansion_3_pressed() -> void:
@@ -1713,12 +1899,12 @@ func _on_button_expansion_3_pressed() -> void:
 	if CodeExecutor.ejecutando:
 		transmision_ada.mostrar_mensaje("Espera a que termine el programa antes de instalar mejoras.", "error")
 		return
-	var costo: int = PRECIOS["mapa_3x3"]
-	if minerales_nave < costo:
-		transmision_ada.mostrar_mensaje("Necesitas %d minerales en la nave. Recolecta y transfiere más minerales antes de comprar." % costo, "error")
+	var cost_dict: Dictionary = PRECIOS_COLOR.get("mapa_3x3", {"verde": 18, "morado": 4})
+	if not _puede_pagar_color(cost_dict):
+		transmision_ada.mostrar_mensaje("Necesitas %s en la nave antes de comprar." % _texto_costo(cost_dict), "error")
 		return
 
-	minerales_nave -= costo
+	_pagar_color(cost_dict)
 	actualizar_contadores()
 	MissionService.registrar_compra_mapa_3x3()
 	mundo.expandir_mapa_3x3()
@@ -1729,6 +1915,7 @@ func _on_button_expansion_3_pressed() -> void:
 		"completado",
 		6.0
 	)
+	_abrir_codice_concepto("bucle_for", true)
 
 
 func _on_button_variables_pressed() -> void:
@@ -1752,16 +1939,16 @@ func _on_button_variables_pressed() -> void:
 		transmision_ada.mostrar_mensaje("Espera a que termine el programa antes de instalar mejoras.", "error")
 		return
 
-	var costo: int = PRECIOS.get("sector_3x3", 10)
-	if minerales_nave < costo:
+	var cost_dict: Dictionary = PRECIOS_COLOR.get("sector_3x3", {"verde": 25, "morado": 8})
+	if not _puede_pagar_color(cost_dict):
 		transmision_ada.mostrar_mensaje(
-			"Minerales insuficientes en la nave. Requiere %d minerales (tienes %d)." % [costo, minerales_nave],
+			"Minerales insuficientes en la nave. Requiere %s." % _texto_costo(cost_dict),
 			"error",
 			4.0
 		)
 		return
 
-	minerales_nave -= costo
+	_pagar_color(cost_dict)
 	actualizar_contadores()
 	MissionService.registrar_compra_sector_3x3()
 	mundo.expandir_mapa_3x3()
@@ -1772,6 +1959,7 @@ func _on_button_variables_pressed() -> void:
 		"completado",
 		8.0
 	)
+	_abrir_codice_concepto("variable", true)
 
 
 func _on_button_telemetria_pressed() -> void:
@@ -1794,16 +1982,16 @@ func _on_button_telemetria_pressed() -> void:
 		transmision_ada.mostrar_mensaje("Espera a que termine el programa antes de instalar mejoras.", "error")
 		return
 
-	var costo: int = PRECIOS.get("telemetria", 10)
-	if minerales_nave < costo:
+	var cost_dict: Dictionary = PRECIOS_COLOR.get("telemetria", {"verde": 35, "morado": 12})
+	if not _puede_pagar_color(cost_dict):
 		transmision_ada.mostrar_mensaje(
-			"Minerales insuficientes en la nave. Requiere %d minerales (tienes %d)." % [costo, minerales_nave],
+			"Minerales insuficientes en la nave. Requiere %s." % _texto_costo(cost_dict),
 			"error",
 			4.0
 		)
 		return
 
-	minerales_nave -= costo
+	_pagar_color(cost_dict)
 	actualizar_contadores()
 	MissionService.registrar_compra_telemetria()
 	var mundo := get_parent()
@@ -1816,6 +2004,7 @@ func _on_button_telemetria_pressed() -> void:
 		"completado",
 		8.0
 	)
+	_abrir_codice_concepto("telemetria", true)
 
 
 func _on_button_sector_4x3_pressed() -> void:
@@ -1839,16 +2028,16 @@ func _on_button_sector_4x3_pressed() -> void:
 		transmision_ada.mostrar_mensaje("Espera a que termine el programa antes de instalar mejoras.", "error")
 		return
 
-	var costo: int = PRECIOS.get("sector_4x3", 15)
-	if minerales_nave < costo:
+	var cost_dict: Dictionary = PRECIOS_COLOR.get("sector_4x3", {"verde": 50, "morado": 18, "azul": 4})
+	if not _puede_pagar_color(cost_dict):
 		transmision_ada.mostrar_mensaje(
-			"Minerales insuficientes en la nave. Requiere %d minerales (tienes %d)." % [costo, minerales_nave],
+			"Minerales insuficientes en la nave. Requiere %s." % _texto_costo(cost_dict),
 			"error",
 			4.0
 		)
 		return
 
-	minerales_nave -= costo
+	_pagar_color(cost_dict)
 	actualizar_contadores()
 	MissionService.registrar_compra_sector_4x3()
 	mundo.expandir_mapa_4x3()
@@ -1859,6 +2048,7 @@ func _on_button_sector_4x3_pressed() -> void:
 		"completado",
 		8.0
 	)
+	_abrir_codice_concepto("lista", true)
 
 
 func _on_button_sector_4x4_pressed() -> void:
@@ -1882,16 +2072,16 @@ func _on_button_sector_4x4_pressed() -> void:
 		transmision_ada.mostrar_mensaje("Espera a que termine el programa antes de instalar mejoras.", "error")
 		return
 
-	var costo: int = PRECIOS.get("sector_4x4", 20)
-	if minerales_nave < costo:
+	var cost_dict: Dictionary = PRECIOS_COLOR.get("sector_4x4", {"verde": 75, "morado": 28, "azul": 8})
+	if not _puede_pagar_color(cost_dict):
 		transmision_ada.mostrar_mensaje(
-			"Minerales insuficientes en la nave. Requiere %d minerales (tienes %d)." % [costo, minerales_nave],
+			"Minerales insuficientes en la nave. Requiere %s." % _texto_costo(cost_dict),
 			"error",
 			4.0
 		)
 		return
 
-	minerales_nave -= costo
+	_pagar_color(cost_dict)
 	actualizar_contadores()
 	MissionService.registrar_compra_sector_4x4()
 	mundo.expandir_mapa_4x4()
@@ -1902,6 +2092,7 @@ func _on_button_sector_4x4_pressed() -> void:
 		"completado",
 		8.0
 	)
+	_abrir_codice_concepto("funcion", true)
 
 
 func _on_button_sector_5x4_pressed() -> void:
@@ -1925,16 +2116,16 @@ func _on_button_sector_5x4_pressed() -> void:
 		transmision_ada.mostrar_mensaje("Espera a que termine el programa antes de instalar mejoras.", "error")
 		return
 
-	var costo: int = PRECIOS.get("sector_5x4", 25)
-	if minerales_nave < costo:
+	var cost_dict: Dictionary = PRECIOS_COLOR.get("sector_5x4", {"verde": 110, "morado": 45, "azul": 14})
+	if not _puede_pagar_color(cost_dict):
 		transmision_ada.mostrar_mensaje(
-			"Minerales insuficientes en la nave. Requiere %d minerales (tienes %d)." % [costo, minerales_nave],
+			"Minerales insuficientes en la nave. Requiere %s." % _texto_costo(cost_dict),
 			"error",
 			4.0
 		)
 		return
 
-	minerales_nave -= costo
+	_pagar_color(cost_dict)
 	actualizar_contadores()
 	MissionService.registrar_compra_sector_5x4()
 	mundo.expandir_mapa_5x4()
@@ -1967,16 +2158,16 @@ func _on_button_sector_5x5_pressed() -> void:
 		transmision_ada.mostrar_mensaje("Espera a que termine el programa antes de instalar mejoras.", "error")
 		return
 
-	var costo: int = PRECIOS.get("sector_5x5", 30)
-	if minerales_nave < costo:
+	var cost_dict: Dictionary = PRECIOS_COLOR.get("sector_5x5", {"verde": 160, "morado": 70, "azul": 22})
+	if not _puede_pagar_color(cost_dict):
 		transmision_ada.mostrar_mensaje(
-			"Minerales insuficientes en la nave. Requiere %d minerales (tienes %d)." % [costo, minerales_nave],
+			"Minerales insuficientes en la nave. Requiere %s." % _texto_costo(cost_dict),
 			"error",
 			4.0
 		)
 		return
 
-	minerales_nave -= costo
+	_pagar_color(cost_dict)
 	actualizar_contadores()
 	MissionService.registrar_compra_sector_5x5()
 	mundo.expandir_mapa_5x5()
@@ -1997,13 +2188,13 @@ func _on_button_sector_6x6_pressed() -> void:
 		if transmision_ada != null:
 			transmision_ada.mostrar_mensaje("Espera a que termine el programa antes de instalar mejoras.", "error")
 		return
-	var costo: int = PRECIOS.get("sector_6x6", 120)
-	if minerales_nave < costo:
+	var cost_dict: Dictionary = PRECIOS_COLOR.get("sector_6x6", {"verde": 350, "morado": 150, "azul": 60})
+	if not _puede_pagar_color(cost_dict):
 		if transmision_ada != null:
-			transmision_ada.mostrar_mensaje("Minerales insuficientes en la nave. Requiere %d minerales (tienes %d)." % [costo, minerales_nave], "error", 4.0)
+			transmision_ada.mostrar_mensaje("Minerales insuficientes en la nave. Requiere %s." % _texto_costo(cost_dict), "error", 4.0)
 		return
 	if mundo.expandir_mapa_6x6():
-		minerales_nave -= costo
+		_pagar_color(cost_dict)
 		actualizar_contadores()
 		actualizar_mejoras_visual()
 		_solicitar_guardado_progreso()
@@ -2019,13 +2210,13 @@ func _on_button_sector_8x8_pressed() -> void:
 		if transmision_ada != null:
 			transmision_ada.mostrar_mensaje("Espera a que termine el programa antes de instalar mejoras.", "error")
 		return
-	var costo: int = PRECIOS.get("sector_8x8", 350)
-	if minerales_nave < costo:
+	var cost_dict: Dictionary = PRECIOS_COLOR.get("sector_8x8", {"verde": 700, "morado": 320, "azul": 140})
+	if not _puede_pagar_color(cost_dict):
 		if transmision_ada != null:
-			transmision_ada.mostrar_mensaje("Minerales insuficientes en la nave. Requiere %d minerales (tienes %d)." % [costo, minerales_nave], "error", 4.0)
+			transmision_ada.mostrar_mensaje("Minerales insuficientes en la nave. Requiere %s." % _texto_costo(cost_dict), "error", 4.0)
 		return
 	if mundo.expandir_mapa_8x8():
-		minerales_nave -= costo
+		_pagar_color(cost_dict)
 		actualizar_contadores()
 		actualizar_mejoras_visual()
 		_solicitar_guardado_progreso()
@@ -2053,16 +2244,16 @@ func _on_button_protocolo_maestro_pressed() -> void:
 		transmision_ada.mostrar_mensaje("Espera a que termine el programa antes de instalar mejoras.", "error")
 		return
 
-	var costo: int = PRECIOS.get("protocolo_maestro", 35)
-	if minerales_nave < costo:
+	var cost_dict: Dictionary = PRECIOS_COLOR.get("protocolo_maestro", {"verde": 220, "morado": 95, "azul": 35})
+	if not _puede_pagar_color(cost_dict):
 		transmision_ada.mostrar_mensaje(
-			"Minerales insuficientes en la nave. Requiere %d minerales (tienes %d)." % [costo, minerales_nave],
+			"Minerales insuficientes en la nave. Requiere %s." % _texto_costo(cost_dict),
 			"error",
 			4.0
 		)
 		return
 
-	minerales_nave -= costo
+	_pagar_color(cost_dict)
 	actualizar_contadores()
 	MissionService.registrar_compra_protocolo_maestro()
 	actualizar_mejoras_visual()
@@ -2072,6 +2263,7 @@ func _on_button_protocolo_maestro_pressed() -> void:
 		"completado",
 		8.0
 	)
+	_abrir_codice_concepto("protocolo_maestro", true)
 
 
 func _comprar_hardware(clave: String) -> void:
@@ -2082,16 +2274,17 @@ func _comprar_hardware(clave: String) -> void:
 	var costos: Array = cfg["costos"]
 	if nivel >= costos.size():
 		return
-	var costo: int = int(costos[nivel])
-	if minerales_nave < costo:
+	var costos_col: Array = cfg.get("costos_colores", [])
+	var cost_dict: Dictionary = costos_col[nivel] if nivel < costos_col.size() else {"verde": int(costos[nivel])}
+	if not _puede_pagar_color(cost_dict):
 		if transmision_ada != null:
 			transmision_ada.mostrar_mensaje(
-				"Minerales insuficientes en la nave. Requiere %d minerales (tienes %d)." % [costo, minerales_nave],
+				"Minerales insuficientes en la nave. Requiere %s." % _texto_costo(cost_dict),
 				"error",
 				4.0
 			)
 		return
-	minerales_nave -= costo
+	_pagar_color(cost_dict)
 	hardware_niveles[clave] = nivel + 1
 	_aplicar_efectos_hardware()
 	actualizar_contadores()

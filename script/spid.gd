@@ -1,6 +1,7 @@
 extends CharacterBody3D
 
 signal mineral_recolectado(cantidad)
+signal mineral_recolectado_detalle(tipo: String, valor: int)
 signal mineral_minado(celda: Vector3i)
 
 # Distancia de cada paso en unidades 3D (el tamaño de tu casilla)
@@ -161,6 +162,13 @@ func valor_mineral() -> int:
 	return int(nodo.get_meta("valor_mineral", 1))
 
 
+func tipo_mineral() -> String:
+	var nodo := _obtener_nodo_mineral_actual()
+	if nodo == null:
+		return "ninguno"
+	return str(nodo.get_meta("tipo_mineral", "verde"))
+
+
 func pos_x() -> int:
 	var grid_map := get_parent() as GridMap
 	if grid_map == null:
@@ -214,6 +222,27 @@ func minerales_en_nave() -> int:
 	var interfaz := get_tree().current_scene.get_node_or_null("CanvasLayer")
 	if interfaz != null:
 		return int(interfaz.minerales_nave)
+	return 0
+
+
+func verdes_en_nave() -> int:
+	var interfaz := get_tree().current_scene.get_node_or_null("CanvasLayer")
+	if interfaz != null and "nave_colores" in interfaz:
+		return int(interfaz.nave_colores.get("verde", 0))
+	return 0
+
+
+func morados_en_nave() -> int:
+	var interfaz := get_tree().current_scene.get_node_or_null("CanvasLayer")
+	if interfaz != null and "nave_colores" in interfaz:
+		return int(interfaz.nave_colores.get("morado", 0))
+	return 0
+
+
+func azules_en_nave() -> int:
+	var interfaz := get_tree().current_scene.get_node_or_null("CanvasLayer")
+	if interfaz != null and "nave_colores" in interfaz:
+		return int(interfaz.nave_colores.get("azul", 0))
 	return 0
 
 func minerales_en_spid() -> int:
@@ -287,9 +316,11 @@ func minar() -> Dictionary:
 				await get_tree().create_timer(tiempo_minado).timeout
 
 			var valor: int = int(nodo_mineral.get_meta("valor_mineral", 1))
+			var tipo_m: String = str(nodo_mineral.get_meta("tipo_mineral", "verde"))
 			if is_instance_valid(nodo_mineral):
 				nodo_mineral.queue_free()
 			mineral_minado.emit(casilla_spid)
+			mineral_recolectado_detalle.emit(tipo_m, valor)
 			mineral_recolectado.emit(valor)
 			MissionService.evaluar_objetivo(valor)
 
