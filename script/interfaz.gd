@@ -78,8 +78,55 @@ var ada_visible_antes_tienda: bool = false
 var ada_visible_antes_pestana: bool = false
 
 # --- VARIABLES DE RECURSOS ---
-const CAPACIDAD_SPID : int = 10
-const CAPACIDAD_NAVE : int = 100
+var CAPACIDAD_SPID : int = 10
+var CAPACIDAD_NAVE : int = 100
+var multiplicador_refinado : float = 1.0
+
+var hardware_niveles: Dictionary = {
+	"drill_speed": 0,
+	"move_speed": 0,
+	"spid_capacity": 0,
+	"ship_capacity": 0,
+	"refinery_mult": 0
+}
+
+const HARDWARE_CONFIG := {
+	"drill_speed": {
+		"item_id": "MINERIA_RAPIDA",
+		"titulo": "TALADRO DE PRECISIÓN",
+		"valores": [3.0, 1.5, 1.0, 0.6, 0.35, 0.2],
+		"costos": [15, 35, 75, 160, 350],
+		"desc": "Reduce el tiempo de extracción del taladro (actual: %.2fs)."
+	},
+	"move_speed": {
+		"item_id": "HW_MOVE_SPEED",
+		"titulo": "MOTORES DE TRACCIÓN",
+		"valores": [0.40, 0.30, 0.22, 0.15, 0.10, 0.06],
+		"costos": [20, 45, 90, 200, 450],
+		"desc": "Aumenta la velocidad de desplazamiento de Spid (actual: %.2fs/casilla)."
+	},
+	"spid_capacity": {
+		"item_id": "HW_SPID_CAP",
+		"titulo": "TOLVA DE CARGA",
+		"valores": [10, 20, 35, 60, 100, 200],
+		"costos": [25, 60, 130, 280, 600],
+		"desc": "Amplía la capacidad de carga de Spid para rutas largas (actual: %d)."
+	},
+	"ship_capacity": {
+		"item_id": "HW_SHIP_CAP",
+		"titulo": "BODEGA DE LA NAVE",
+		"valores": [100, 250, 600, 1500, 4000, 10000],
+		"costos": [30, 80, 180, 400, 900],
+		"desc": "Amplía el almacenamiento máximo de minerales en la nave (actual: %d)."
+	},
+	"refinery_mult": {
+		"item_id": "HW_REFINERY",
+		"titulo": "REFINADOR CUÁNTICO",
+		"valores": [1.0, 1.25, 1.5, 2.0, 2.5, 3.0],
+		"costos": [40, 100, 220, 500, 1100],
+		"desc": "Multiplica el valor obtenido al transferir minerales a la nave (actual: %.2fx)."
+	}
+}
 
 var minerales_nave : int = 0
 var minerales_spid : int = 0
@@ -127,9 +174,13 @@ var tween_panel_mision: Tween
 @onready var linea_terr_3: Line2D = get_node_or_null("PanelTienda/LienzoArbol/LineaTerr3")
 @onready var linea_hard_1: Line2D = get_node_or_null("PanelTienda/LienzoArbol/LineaHard1")
 
+const TiendaLayoutScript = preload("res://script/tienda_layout.gd")
+
 var mineria_rapida_desbloqueada: bool = false
 var _interfaz_inicializada: bool = false
 var _conservar_aviso_senales: bool = false
+var _tienda_tab_actual: String = "Terreno"
+var _tienda_item_seleccionado: String = "EXPANSION_1"
 
 const PRECIOS = {
 	"while": 15,
@@ -142,6 +193,8 @@ const PRECIOS = {
 	"sector_4x4": 20,
 	"sector_5x4": 25,
 	"sector_5x5": 30,
+	"sector_6x6": 120,
+	"sector_8x8": 350,
 	"protocolo_maestro": 35,
 	"if": 10,
 	"telemetria": 10,
@@ -779,14 +832,36 @@ func aplicar_progreso(progress: Dictionary) -> void:
 	)
 
 	var hardware = progress.get("hardware_upgrades", {})
-	if typeof(hardware) == TYPE_DICTIONARY and int(hardware.get("drill_speed", 0)) > 0:
-		mineria_rapida_desbloqueada = true
-		if mi_spid != null:
-			mi_spid.tiempo_minado = 1.0
+	if typeof(hardware) == TYPE_DICTIONARY:
+		for clave in hardware_niveles.keys():
+			hardware_niveles[clave] = maxi(0, int(hardware.get(clave, 0)))
+	else:
+		for clave in hardware_niveles.keys():
+			hardware_niveles[clave] = 0
+	mineria_rapida_desbloqueada = int(hardware_niveles.get("drill_speed", 0)) > 0
+	_aplicar_efectos_hardware()
 
 	actualizar_contadores()
 	actualizar_mejoras_visual()
 	_mostrar_mensaje_inicial_ada()
+
+
+func _aplicar_efectos_hardware() -> void:
+	var n_drill: int = clampi(int(hardware_niveles.get("drill_speed", 0)), 0, HARDWARE_CONFIG["drill_speed"]["valores"].size() - 1)
+	var n_move: int = clampi(int(hardware_niveles.get("move_speed", 0)), 0, HARDWARE_CONFIG["move_speed"]["valores"].size() - 1)
+	var n_spid: int = clampi(int(hardware_niveles.get("spid_capacity", 0)), 0, HARDWARE_CONFIG["spid_capacity"]["valores"].size() - 1)
+	var n_ship: int = clampi(int(hardware_niveles.get("ship_capacity", 0)), 0, HARDWARE_CONFIG["ship_capacity"]["valores"].size() - 1)
+	var n_ref: int = clampi(int(hardware_niveles.get("refinery_mult", 0)), 0, HARDWARE_CONFIG["refinery_mult"]["valores"].size() - 1)
+
+	CAPACIDAD_SPID = int(HARDWARE_CONFIG["spid_capacity"]["valores"][n_spid])
+	CAPACIDAD_NAVE = int(HARDWARE_CONFIG["ship_capacity"]["valores"][n_ship])
+	multiplicador_refinado = float(HARDWARE_CONFIG["refinery_mult"]["valores"][n_ref])
+	mineria_rapida_desbloqueada = n_drill > 0
+
+	if mi_spid != null:
+		mi_spid.tiempo_minado = float(HARDWARE_CONFIG["drill_speed"]["valores"][n_drill])
+		if "tiempo_paso" in mi_spid:
+			mi_spid.tiempo_paso = float(HARDWARE_CONFIG["move_speed"]["valores"][n_move])
 
 
 func get_progress_state() -> Dictionary:
@@ -800,9 +875,7 @@ func get_progress_state() -> Dictionary:
 		"current_mission_id": MissionService.objective_id,
 		"completed_missions": MissionService.get_completed_missions(),
 		"unlocked_knowledge": MissionService.get_unlocked_knowledge(),
-		"hardware_upgrades": {
-			"drill_speed": 1 if mineria_rapida_desbloqueada else 0
-		}
+		"hardware_upgrades": hardware_niveles.duplicate(true)
 	}
 
 
@@ -1045,28 +1118,28 @@ const ARBOL_MEJORAS: Array[Dictionary] = [
 	{
 		"id": "EXPANSION_2",
 		"fase": "SECTOR 2X3 (+3 CASILLAS)",
-		"desc": "Agrega tres casillas y depósitos aleatorios. Instala automáticamente el condicional IF / ELSE.",
+		"desc": "Agrega tres casillas y depósitos aleatorios. Instala los condicionales IF / ELIF / ELSE y operadores lógicos (and / or).",
 		"costo": 10,
 		"cat": "espacio"
 	},
 	{
 		"id": "EXPANSION_3",
 		"fase": "SECTOR 3X3",
-		"desc": "Expande el terreno a un cuadrante completo de 3x3 casillas. Instala automáticamente el bucle FOR.",
+		"desc": "Expande el terreno a un cuadrante de 3x3 casillas. Instala automáticamente el bucle FOR y range().",
 		"costo": 20,
 		"cat": "espacio"
 	},
 	{
 		"id": "SECTOR_4X3",
 		"fase": "SECTOR 4X3 Y LISTAS",
-		"desc": "Expande el terreno a 4x3 casillas y desbloquea en Python listas estructuradas [...] y spid.mover().",
+		"desc": "Expande a 4x3 casillas y desbloquea listas [...], len(), append(), pop(), índices y spid.mover().",
 		"costo": 15,
 		"cat": "espacio"
 	},
 	{
 		"id": "SECTOR_4X4",
 		"fase": "SECTOR 4X4 Y FUNCIONES",
-		"desc": "Expande el terreno a 4x4 casillas y desbloquea la definición de funciones propias con 'def mi_rutina():'.",
+		"desc": "Expande el terreno a 4x4 casillas y desbloquea funciones propias con 'def mi_rutina():' y 'return'.",
 		"costo": 20,
 		"cat": "espacio"
 	},
@@ -1082,6 +1155,20 @@ const ARBOL_MEJORAS: Array[Dictionary] = [
 		"fase": "SECTOR 5X5 CUADRANTE",
 		"desc": "Expande el asteroide a un cuadrante completo de 5x5 casillas para el barrido sistemático bidimensional.",
 		"costo": 30,
+		"cat": "espacio"
+	},
+	{
+		"id": "SECTOR_6X6",
+		"fase": "SECTOR 6X6 EXPANDIDO",
+		"desc": "Expande el asteroide a 6x6 casillas (36 casillas) con hasta 8 vetas simultáneas y mayor densidad de azules.",
+		"costo": 120,
+		"cat": "espacio"
+	},
+	{
+		"id": "SECTOR_8X8",
+		"fase": "SECTOR 8X8 MEGACUADRANTE",
+		"desc": "Expande el asteroide a 8x8 casillas (64 casillas) con hasta 12 vetas simultáneas. Ideal para algoritmos por coordenadas.",
+		"costo": 350,
 		"cat": "espacio"
 	},
 
@@ -1119,7 +1206,7 @@ const ARBOL_MEJORAS: Array[Dictionary] = [
 	{
 		"id": "TELEMETRIA",
 		"fase": "TELEMETRÍA DINÁMICA",
-		"desc": "Sensor avanzado que permite al Spid consultar dimensiones del sector en tiempo real con spid.tamano_mundo().",
+		"desc": "Permite consultar dimensiones con spid.tamano_mundo() y controlar bucles con 'break' y 'continue'.",
 		"costo": 10,
 		"cat": "sistema"
 	},
@@ -1248,17 +1335,8 @@ func _renderizar_centro_mejoras() -> void:
 		or protocolo_on
 	)
 
+	var estados_items: Dictionary = {}
 	for item in ARBOL_MEJORAS:
-		var panel = PanelContainer.new()
-		var st = StyleBoxFlat.new()
-		st.bg_color = Color(0.34902, 0.388235, 0.447059, 0.96)
-		st.set_corner_radius_all(14)
-		st.set_content_margin_all(14)
-		st.border_width_left = 2
-		st.border_width_top = 2
-		st.border_width_right = 2
-		st.border_width_bottom = 2
-
 		var ya_desbloqueado: bool = false
 		var prerrequisito: bool = true
 		var motivo_bloqueo: String = "BLOQUEADO"
@@ -1272,159 +1350,117 @@ func _renderizar_centro_mejoras() -> void:
 			"EXPANSION_2":
 				ya_desbloqueado = exp2_on
 				prerrequisito = exp1_on and calibracion_completada and trabajo_continuo_completado and cuota_completada
-				motivo_bloqueo = "COMPLETA CALIBRACIÓN"
+				motivo_bloqueo = "Completa Calibración"
 				fn_compra = Callable(self, "_on_button_expansion_2_pressed")
 			"EXPANSION_3":
 				ya_desbloqueado = ciclo_for_comprado
 				prerrequisito = exp2_on and fase3_completada
-				motivo_bloqueo = "TRAS MISIÓN IF/ELSE"
+				motivo_bloqueo = "Tras misión IF/ELSE"
 				fn_compra = Callable(self, "_on_button_expansion_3_pressed")
 			"SECTOR_4X3":
 				ya_desbloqueado = sector_4x3_on or (mundo != null and mundo.mapa_4x3_desbloqueado)
 				prerrequisito = telemetria_completada or telemetria_on
-				motivo_bloqueo = "TRAS TELEMETRÍA"
+				motivo_bloqueo = "Tras Telemetría"
 				fn_compra = Callable(self, "_on_button_sector_4x3_pressed")
 			"SECTOR_4X4":
 				ya_desbloqueado = sector_4x4_on
 				prerrequisito = listas_completadas
-				motivo_bloqueo = "TRAS LISTAS"
+				motivo_bloqueo = "Tras Listas"
 				fn_compra = Callable(self, "_on_button_sector_4x4_pressed")
 			"SECTOR_5X4":
 				ya_desbloqueado = sector_5x4_on
 				prerrequisito = funciones_completadas
-				motivo_bloqueo = "TRAS FUNCIONES"
+				motivo_bloqueo = "Tras Funciones"
 				fn_compra = Callable(self, "_on_button_sector_5x4_pressed")
 			"SECTOR_5X5":
 				ya_desbloqueado = sector_5x5_on
 				prerrequisito = parametros_completados
-				motivo_bloqueo = "TRAS PARÁMETROS"
+				motivo_bloqueo = "Tras Parámetros"
 				fn_compra = Callable(self, "_on_button_sector_5x5_pressed")
+			"SECTOR_6X6":
+				ya_desbloqueado = mundo != null and bool(mundo.get("mapa_6x6_desbloqueado"))
+				prerrequisito = sector_5x5_on and (mundo == null or not bool(mundo.get("mapa_6x6_desbloqueado")))
+				motivo_bloqueo = "Tras Sector 5×5"
+				fn_compra = Callable(self, "_on_button_sector_6x6_pressed")
+			"SECTOR_8X8":
+				ya_desbloqueado = mundo != null and bool(mundo.get("mapa_8x8_desbloqueado"))
+				prerrequisito = (mundo != null and bool(mundo.get("mapa_6x6_desbloqueado"))) and not bool(mundo.get("mapa_8x8_desbloqueado"))
+				motivo_bloqueo = "Tras Sector 6×6"
+				fn_compra = Callable(self, "_on_button_sector_8x8_pressed")
 			"BUCLE_WHILE":
 				ya_desbloqueado = while_on
 				prerrequisito = false
-				motivo_bloqueo = "POR MISIÓN"
+				motivo_bloqueo = "Por misión"
 			"CONDICIONAL_IF":
 				ya_desbloqueado = if_on
 				prerrequisito = false
-				motivo_bloqueo = "EN SECTOR 2X3"
+				motivo_bloqueo = "En Sector 2×3"
 			"BUCLE_FOR":
 				ya_desbloqueado = for_on
 				prerrequisito = false
-				motivo_bloqueo = "EN SECTOR 3X3"
+				motivo_bloqueo = "En Sector 3×3"
 			"VARIABLES":
 				ya_desbloqueado = sector_3x3_on
 				prerrequisito = patrulla_on and not sector_3x3_on
-				motivo_bloqueo = "TRAS PATRULLA"
+				motivo_bloqueo = "Tras Patrulla"
 				fn_compra = Callable(self, "_on_button_variables_pressed")
 			"TELEMETRIA":
 				ya_desbloqueado = telemetria_on
 				prerrequisito = variables_completada and not telemetria_on
-				motivo_bloqueo = "TRAS VARIABLES"
+				motivo_bloqueo = "Tras Variables"
 				fn_compra = Callable(self, "_on_button_telemetria_pressed")
 			"MINERIA_RAPIDA":
-				ya_desbloqueado = mineria_rapida_desbloqueada
-				prerrequisito = true
-				fn_compra = Callable(self, "_on_button_mineria_pressed")
+				continue
 			"PROTOCOLO_MAESTRO":
 				ya_desbloqueado = protocolo_on
 				prerrequisito = barrido_completado and not protocolo_on
-				motivo_bloqueo = "TRAS BARRIDO"
+				motivo_bloqueo = "Tras Barrido"
 				fn_compra = Callable(self, "_on_button_protocolo_maestro_pressed")
 
-		var color_cat := Color(0.48, 0.82, 0.96)
-		var texto_cat := "TERRENO MODULAR"
-		match item.cat:
-			"bloque":
-				color_cat = Color(1.0, 0.82, 0.32)
-				texto_cat = "SINTAXIS PYTHON"
-			"sistema":
-				color_cat = Color("8BCB91")
-				texto_cat = "SISTEMAS DEL SPID"
+		estados_items[item.id] = {
+			"title": item.fase,
+			"desc": item.desc,
+			"cost": item.costo,
+			"unlocked": ya_desbloqueado,
+			"prereq": prerrequisito,
+			"reason": motivo_bloqueo,
+			"fn": fn_compra
+		}
 
-		if ya_desbloqueado:
-			st.border_color = Color("6FAF78")
-		elif prerrequisito and minerales_nave >= item.costo:
-			st.border_color = Color(0.95, 0.82, 0.35, 1.0)
-		else:
-			st.border_color = Color(0.270588, 0.301961, 0.352941, 1.0)
+	for hw_clave in HARDWARE_CONFIG.keys():
+		var cfg: Dictionary = HARDWARE_CONFIG[hw_clave]
+		var nivel: int = int(hardware_niveles.get(hw_clave, 0))
+		var costos: Array = cfg["costos"]
+		var valores: Array = cfg["valores"]
+		var max_nivel: int = costos.size()
+		var al_maximo: bool = nivel >= max_nivel
+		var valor_actual = valores[mini(nivel, valores.size() - 1)]
+		var costo_sig: int = 0 if al_maximo else int(costos[nivel])
+		estados_items[str(cfg["item_id"])] = {
+			"title": "%s (Nv. %d/%d)" % [str(cfg["titulo"]), nivel, max_nivel],
+			"desc": str(cfg["desc"]) % valor_actual,
+			"cost": costo_sig,
+			"unlocked": al_maximo,
+			"prereq": not al_maximo,
+			"reason": "Nivel Máx.",
+			"fn": Callable(self, "_comprar_hardware").bind(hw_clave)
+		}
 
-		panel.add_theme_stylebox_override("panel", st)
-		panel.custom_minimum_size = Vector2(290, 165)
-		panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-
-		var vbox = VBoxContainer.new()
-		vbox.add_theme_constant_override("separation", 6)
-
-		var lbl_cat = Label.new()
-		lbl_cat.text = texto_cat
-		lbl_cat.add_theme_color_override("font_color", color_cat)
-		lbl_cat.add_theme_color_override("font_outline_color", Color("111720"))
-		lbl_cat.add_theme_constant_override("outline_size", 2)
-		lbl_cat.add_theme_font_size_override("font_size", 10)
-		vbox.add_child(lbl_cat)
-
-		var lbl_tit = Label.new()
-		lbl_tit.text = item.fase
-		lbl_tit.add_theme_color_override("font_color", Color("F4F6F2"))
-		lbl_tit.add_theme_color_override("font_outline_color", Color("111720"))
-		lbl_tit.add_theme_constant_override("outline_size", 2)
-		lbl_tit.add_theme_font_size_override("font_size", 13)
-		vbox.add_child(lbl_tit)
-
-		var lbl_desc = Label.new()
-		lbl_desc.text = item.desc
-		lbl_desc.add_theme_color_override("font_color", Color(0.88, 0.91, 0.94, 1.0))
-		lbl_desc.add_theme_font_size_override("font_size", 11)
-		lbl_desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		lbl_desc.size_flags_vertical = Control.SIZE_EXPAND_FILL
-		vbox.add_child(lbl_desc)
-
-		var btn_accion = Button.new()
-		btn_accion.custom_minimum_size = Vector2(0, 36)
-		btn_accion.add_theme_font_size_override("font_size", 12)
-		btn_accion.add_theme_color_override("font_outline_color", Color("111720"))
-		btn_accion.add_theme_constant_override("outline_size", 3)
-
-		if ya_desbloqueado:
-			btn_accion.text = "DESBLOQUEADO"
-			btn_accion.disabled = true
-			btn_accion.add_theme_color_override("font_color", Color("F4F6F2"))
-			btn_accion.add_theme_color_override("font_disabled_color", Color("F4F6F2"))
-			var estilo_desbloqueado = _estilo_boton_tienda_item(Color("8BCB91"), Color("6FAF78"), 5)
-			btn_accion.add_theme_stylebox_override("normal", estilo_desbloqueado)
-			btn_accion.add_theme_stylebox_override("disabled", estilo_desbloqueado)
-		elif not prerrequisito or item.costo == 0:
-			btn_accion.text = motivo_bloqueo
-			btn_accion.disabled = true
-			btn_accion.add_theme_color_override("font_color", Color(0.72, 0.76, 0.82, 0.85))
-			btn_accion.add_theme_color_override("font_disabled_color", Color(0.72, 0.76, 0.82, 0.85))
-			var estilo_bloqueado = _estilo_boton_tienda_item(Color(0.270588, 0.301961, 0.352941, 0.9), Color(0.20, 0.24, 0.29, 1.0), 4)
-			btn_accion.add_theme_stylebox_override("normal", estilo_bloqueado)
-			btn_accion.add_theme_stylebox_override("disabled", estilo_bloqueado)
-		elif minerales_nave >= item.costo:
-			btn_accion.text = "ADQUIRIR (%d Minerales)" % item.costo
-			btn_accion.add_theme_color_override("font_color", Color("F4F6F2"))
-			btn_accion.add_theme_color_override("font_hover_color", Color("FFFFFF"))
-			var estilo_adquirir = _estilo_boton_tienda_item(Color(0.32, 0.52, 0.68, 1.0), Color(0.48, 0.72, 0.90, 1.0), 5)
-			btn_accion.add_theme_stylebox_override("normal", estilo_adquirir)
-			PrimaryButton.apply(btn_accion)
-			if fn_compra.is_valid():
-				btn_accion.pressed.connect(func():
-					fn_compra.call()
-					_renderizar_centro_mejoras()
-				)
-		else:
-			btn_accion.text = "REQUIERE: %d Minerales" % item.costo
-			btn_accion.disabled = true
-			btn_accion.add_theme_color_override("font_color", Color(0.72, 0.76, 0.82, 0.85))
-			btn_accion.add_theme_color_override("font_disabled_color", Color(0.72, 0.76, 0.82, 0.85))
-			var estilo_sin_saldo = _estilo_boton_tienda_item(Color(0.270588, 0.301961, 0.352941, 0.9), Color(0.20, 0.24, 0.29, 1.0), 4)
-			btn_accion.add_theme_stylebox_override("normal", estilo_sin_saldo)
-			btn_accion.add_theme_stylebox_override("disabled", estilo_sin_saldo)
-
-		vbox.add_child(btn_accion)
-		panel.add_child(vbox)
-		grid_mejoras.add_child(panel)
+	TiendaLayoutScript.renderizar_codemarket(
+		grid_mejoras,
+		estados_items,
+		minerales_nave,
+		_tienda_tab_actual,
+		_tienda_item_seleccionado,
+		func(tab_nueva: String):
+			_tienda_tab_actual = tab_nueva
+			_renderizar_centro_mejoras(),
+		func(id_nuevo: String):
+			_tienda_item_seleccionado = id_nuevo
+			_renderizar_centro_mejoras(),
+		func():
+			_renderizar_centro_mejoras()
+	)
 
 func intentar_compra(item_id: String, boton: Button, linea_conectora: CanvasItem) -> void:
 	# 1. Verificar si ya se compró previamente
@@ -1505,8 +1541,12 @@ func procesar_transferencia() -> Dictionary:
 		minerales_spid,
 		espacio_disponible
 	)
+	var valor_acreditado := mini(
+		espacio_disponible,
+		maxi(cantidad_transferida, int(round(float(cantidad_transferida) * multiplicador_refinado)))
+	)
 
-	minerales_nave += cantidad_transferida
+	minerales_nave += valor_acreditado
 	minerales_spid -= cantidad_transferida
 
 	if mi_spid != null and mi_spid.has_method("animar_transferencia"):
@@ -1627,7 +1667,7 @@ func _on_button_expansion_2_pressed() -> void:
 		actualizar_mejoras_visual()
 		_solicitar_guardado_progreso()
 		transmision_ada.mostrar_mensaje(
-			"¡Sector 2x3 expandido! Módulo de sensores CONDICIONAL IF/ELSE instalado en la consola.",
+			"¡Sector 2x3 expandido! Módulo de condicionales IF / ELIF / ELSE instalado en la consola.",
 			"completado",
 			6.0
 		)
@@ -1653,7 +1693,7 @@ func _on_button_expansion_3_pressed() -> void:
 	actualizar_mejoras_visual()
 	_solicitar_guardado_progreso()
 	transmision_ada.mostrar_mensaje(
-		"¡Sector 3x3 adquirido y bucle FOR instalado en la consola! Ya puedes utilizar for e in range.",
+		"¡Sector 3x3 adquirido! Bucle FOR, range() y operadores lógicos (and / or) instalados en la consola.",
 		"completado",
 		6.0
 	)
@@ -1740,7 +1780,7 @@ func _on_button_telemetria_pressed() -> void:
 	actualizar_mejoras_visual()
 	_solicitar_guardado_progreso()
 	transmision_ada.mostrar_mensaje(
-		"¡Sensor de Telemetría Dinámica instalado y Sector 4x3 habilitado! Ahora puedes consultar 'spid.tamano_mundo()'.",
+		"¡Sensor de Telemetría Dinámica instalado! Ya puedes usar 'spid.tamano_mundo()', 'break' y 'continue'.",
 		"completado",
 		8.0
 	)
@@ -1826,7 +1866,7 @@ func _on_button_sector_4x4_pressed() -> void:
 	actualizar_mejoras_visual()
 	_solicitar_guardado_progreso()
 	transmision_ada.mostrar_mensaje(
-		"¡Sector 4x4 adquirido y Funciones desbloqueadas!\nEl terreno se expande a 4 de ancho × 4 de largo. Ahora puedes definir funciones propias con 'def nombre():' para modularizar tus rutinas.",
+		"¡Sector 4x4 adquirido y Funciones desbloqueadas!\nEl terreno se expande a 4×4. Ya puedes definir funciones con 'def nombre():' y 'return'.",
 		"completado",
 		8.0
 	)
@@ -1917,6 +1957,50 @@ func _on_button_sector_5x5_pressed() -> void:
 	)
 
 
+func _on_button_sector_6x6_pressed() -> void:
+	var mundo := get_parent()
+	if mundo == null or not bool(mundo.get("mapa_5x5_desbloqueado")) or bool(mundo.get("mapa_6x6_desbloqueado")):
+		return
+	if CodeExecutor.ejecutando:
+		if transmision_ada != null:
+			transmision_ada.mostrar_mensaje("Espera a que termine el programa antes de instalar mejoras.", "error")
+		return
+	var costo: int = PRECIOS.get("sector_6x6", 120)
+	if minerales_nave < costo:
+		if transmision_ada != null:
+			transmision_ada.mostrar_mensaje("Minerales insuficientes en la nave. Requiere %d minerales (tienes %d)." % [costo, minerales_nave], "error", 4.0)
+		return
+	if mundo.expandir_mapa_6x6():
+		minerales_nave -= costo
+		actualizar_contadores()
+		actualizar_mejoras_visual()
+		_solicitar_guardado_progreso()
+		if transmision_ada != null:
+			transmision_ada.mostrar_mensaje("¡Sector 6×6 adquirido! Hasta 8 vetas activas y 30% de minerales azules.", "completado", 7.0)
+
+
+func _on_button_sector_8x8_pressed() -> void:
+	var mundo := get_parent()
+	if mundo == null or not bool(mundo.get("mapa_6x6_desbloqueado")) or bool(mundo.get("mapa_8x8_desbloqueado")):
+		return
+	if CodeExecutor.ejecutando:
+		if transmision_ada != null:
+			transmision_ada.mostrar_mensaje("Espera a que termine el programa antes de instalar mejoras.", "error")
+		return
+	var costo: int = PRECIOS.get("sector_8x8", 350)
+	if minerales_nave < costo:
+		if transmision_ada != null:
+			transmision_ada.mostrar_mensaje("Minerales insuficientes en la nave. Requiere %d minerales (tienes %d)." % [costo, minerales_nave], "error", 4.0)
+		return
+	if mundo.expandir_mapa_8x8():
+		minerales_nave -= costo
+		actualizar_contadores()
+		actualizar_mejoras_visual()
+		_solicitar_guardado_progreso()
+		if transmision_ada != null:
+			transmision_ada.mostrar_mensaje("¡Megacuadrante 8×8 adquirido! 64 casillas y hasta 12 vetas simultáneas.", "completado", 7.0)
+
+
 func _on_button_protocolo_maestro_pressed() -> void:
 	var protocolo_comprado: bool = (
 		GestorSintaxis.esta_desbloqueada("tiene_espacio")
@@ -1958,29 +2042,39 @@ func _on_button_protocolo_maestro_pressed() -> void:
 	)
 
 
-func _on_button_mineria_pressed() -> void:
-	if mineria_rapida_desbloqueada:
+func _comprar_hardware(clave: String) -> void:
+	if not HARDWARE_CONFIG.has(clave):
 		return
-	var costo: int = PRECIOS["mineria_rapida"]
+	var cfg: Dictionary = HARDWARE_CONFIG[clave]
+	var nivel: int = int(hardware_niveles.get(clave, 0))
+	var costos: Array = cfg["costos"]
+	if nivel >= costos.size():
+		return
+	var costo: int = int(costos[nivel])
 	if minerales_nave < costo:
-		transmision_ada.mostrar_mensaje(
-			"Minerales insuficientes en la nave. Requiere %d minerales (tienes %d)." % [costo, minerales_nave],
-			"error",
-			4.0
-		)
+		if transmision_ada != null:
+			transmision_ada.mostrar_mensaje(
+				"Minerales insuficientes en la nave. Requiere %d minerales (tienes %d)." % [costo, minerales_nave],
+				"error",
+				4.0
+			)
 		return
 	minerales_nave -= costo
-	mineria_rapida_desbloqueada = true
-	if mi_spid != null:
-		mi_spid.tiempo_minado = 1.0
+	hardware_niveles[clave] = nivel + 1
+	_aplicar_efectos_hardware()
 	actualizar_contadores()
 	actualizar_mejoras_visual()
 	_solicitar_guardado_progreso()
-	transmision_ada.mostrar_mensaje(
-		"¡Minería rápida instalada! El tiempo de extracción se redujo a 1 segundo.",
-		"completado",
-		6.0
-	)
+	if transmision_ada != null:
+		transmision_ada.mostrar_mensaje(
+			"¡%s mejorado a Nivel %d!" % [str(cfg["titulo"]), nivel + 1],
+			"completado",
+			5.0
+		)
+
+
+func _on_button_mineria_pressed() -> void:
+	_comprar_hardware("drill_speed")
 	
 func _resaltar_linea(numero_1based: int) -> void:
 	if caja_codigo == null:

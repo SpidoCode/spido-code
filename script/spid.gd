@@ -10,6 +10,7 @@ var paso_distancia: float = 2.0
 var cola_instrucciones: Array = []
 var esta_moviendose: bool = false
 var tiempo_minado: float = 3.0
+var tiempo_paso: float = 0.4
 var animation_player: AnimationPlayer
 
 
@@ -118,7 +119,7 @@ func _intentar_mover() -> Dictionary:
 			self,
 			"global_position",
 			destino,
-			0.4
+			tiempo_paso
 		)
 
 		await tween.finished
@@ -150,9 +151,36 @@ func _destino_esta_desbloqueado(destino_global: Vector3) -> bool:
 
 # --- SENSORES ---
 func hay_mineral() -> bool:
+	return _obtener_nodo_mineral_actual() != null
+
+
+func valor_mineral() -> int:
+	var nodo := _obtener_nodo_mineral_actual()
+	if nodo == null:
+		return 0
+	return int(nodo.get_meta("valor_mineral", 1))
+
+
+func pos_x() -> int:
 	var grid_map := get_parent() as GridMap
 	if grid_map == null:
-		return false
+		return 0
+	var celda := grid_map.local_to_map(grid_map.to_local(global_position))
+	return int(celda.x)
+
+
+func pos_y() -> int:
+	var grid_map := get_parent() as GridMap
+	if grid_map == null:
+		return 0
+	var celda := grid_map.local_to_map(grid_map.to_local(global_position))
+	return int(-celda.z)
+
+
+func _obtener_nodo_mineral_actual() -> Node3D:
+	var grid_map := get_parent() as GridMap
+	if grid_map == null:
+		return null
 	var posicion_spid_local := grid_map.to_local(global_position)
 	var casilla_spid := grid_map.local_to_map(posicion_spid_local)
 	casilla_spid.y = 0
@@ -165,8 +193,8 @@ func hay_mineral() -> bool:
 		var casilla_mineral := grid_map.local_to_map(posicion_mineral_local)
 		casilla_mineral.y = 0
 		if casilla_spid == casilla_mineral:
-			return true
-	return false
+			return nodo_mineral
+	return null
 
 func tiene_espacio() -> bool:
 	var interfaz := get_tree().current_scene.get_node_or_null("CanvasLayer")
@@ -205,7 +233,11 @@ func tamano_mundo() -> int:
 		nodo = get_tree().current_scene
 	if nodo != null and nodo.has_method("get_map_tier"):
 		var tier: int = nodo.get_map_tier()
-		if tier >= 6:
+		if tier >= 9:
+			return 5
+		elif tier >= 8:
+			return 4
+		elif tier >= 6:
 			return 3
 		elif tier >= 4:
 			return 2
@@ -254,19 +286,20 @@ func minar() -> Dictionary:
 			else:
 				await get_tree().create_timer(tiempo_minado).timeout
 
+			var valor: int = int(nodo_mineral.get_meta("valor_mineral", 1))
 			if is_instance_valid(nodo_mineral):
 				nodo_mineral.queue_free()
 			mineral_minado.emit(casilla_spid)
-			mineral_recolectado.emit(1)
-			MissionService.evaluar_objetivo(1)
+			mineral_recolectado.emit(valor)
+			MissionService.evaluar_objetivo(valor)
 
-			print("Mineral recolectado correctamente.")
+			print("Mineral recolectado correctamente (+%d)." % valor)
 
 			return {
 				"ok": true,
 				"error_type": "",
 				"message": "",
-				"minerals_collected": 1,
+				"minerals_collected": valor,
 				"steps_completed": 0
 			}
 

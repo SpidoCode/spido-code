@@ -20,6 +20,8 @@ var mapa_4x3_desbloqueado: bool = false
 var mapa_4x4_desbloqueado: bool = false
 var mapa_5x4_desbloqueado: bool = false
 var mapa_5x5_desbloqueado: bool = false
+var mapa_6x6_desbloqueado: bool = false
+var mapa_8x8_desbloqueado: bool = false
 var casillas_extra_desbloqueadas: bool = false
 var ultima_celda_minada: Vector3i = Vector3i(9999, 9999, 9999)
 
@@ -120,6 +122,8 @@ func aplicar_progreso_mapa(map_tier: int) -> void:
 		radio_mapa_desbloqueado >= 1
 	)
 
+	mapa_8x8_desbloqueado = radio_mapa_desbloqueado >= 9
+	mapa_6x6_desbloqueado = radio_mapa_desbloqueado >= 8
 	mapa_5x5_desbloqueado = (
 		radio_mapa_desbloqueado >= 7
 	)
@@ -136,7 +140,11 @@ func aplicar_progreso_mapa(map_tier: int) -> void:
 		radio_mapa_desbloqueado >= 3
 	)
 	casillas_extra_desbloqueadas = radio_mapa_desbloqueado >= 2
-	if mapa_5x5_desbloqueado:
+	if mapa_8x8_desbloqueado:
+		max_minerales = 12
+	elif mapa_6x6_desbloqueado:
+		max_minerales = 8
+	elif mapa_5x5_desbloqueado:
 		max_minerales = 6
 	elif mapa_5x4_desbloqueado:
 		max_minerales = 5
@@ -152,6 +160,24 @@ func aplicar_progreso_mapa(map_tier: int) -> void:
 		max_minerales = 1
 
 	grid_map.clear()
+
+	# Sector 8x8: ocho columnas (-3 a 4) y ocho filas (-3 a 4) con base central (0, 0)
+	if mapa_8x8_desbloqueado:
+		for x in range(-3, 5):
+			for z in range(-3, 5):
+				var casilla := CASILLA_INICIAL + Vector3i(x, 0, z)
+				var tipo_casilla := 1 if (x + z) % 2 == 0 else 2
+				grid_map.set_cell_item(casilla, tipo_casilla)
+		return
+
+	# Sector 6x6: seis columnas (-2 a 3) y seis filas (-2 a 3) con base central (0, 0)
+	if mapa_6x6_desbloqueado:
+		for x in range(-2, 4):
+			for z in range(-2, 4):
+				var casilla := CASILLA_INICIAL + Vector3i(x, 0, z)
+				var tipo_casilla := 1 if (x + z) % 2 == 0 else 2
+				grid_map.set_cell_item(casilla, tipo_casilla)
+		return
 
 	# Sector 5x5: cinco columnas (-2 a 2) y cinco filas (-2 a 2) con base central (0, 0)
 	if mapa_5x5_desbloqueado:
@@ -366,13 +392,69 @@ func generar_minerales_iniciales():
 
 	asegurar_minerales_por_columnas()
 
-func instanciar_mineral_en_casilla(casilla: Vector3i) -> void:
+func _elegir_tipo_mineral() -> Dictionary:
+	# En la base inicial (1x1) o en las primeras 3 misiones del corredor, usar siempre mineral común (1).
+	if radio_mapa_desbloqueado <= 0 or (
+		MissionService != null and MissionService.objective_id in ["recolectar_primer_mineral", "ruta_calibracion", "trabajo_continuo", "cuota_suministro"]
+	):
+		return {"valor": 1, "tipo": "verde", "color": Color(0.023529412, 0.8980392, 0.1764706, 1)}
+
+	var r := randf()
+	if radio_mapa_desbloqueado <= 2:
+		# Sectores 1x3 y 2x3: 80% verde (1), 20% morado (3)
+		if r < 0.80:
+			return {"valor": 1, "tipo": "verde", "color": Color(0.023529412, 0.8980392, 0.1764706, 1)}
+		return {"valor": 3, "tipo": "morado", "color": Color(0.62, 0.22, 0.92, 1)}
+
+	if radio_mapa_desbloqueado <= 5:
+		# Sectores 3x3, 4x3, 4x4: 55% verde (1), 30% morado (3), 15% azul (5)
+		if r < 0.55:
+			return {"valor": 1, "tipo": "verde", "color": Color(0.023529412, 0.8980392, 0.1764706, 1)}
+		if r < 0.85:
+			return {"valor": 3, "tipo": "morado", "color": Color(0.62, 0.22, 0.92, 1)}
+		return {"valor": 5, "tipo": "azul", "color": Color(0.15, 0.55, 1.0, 1)}
+
+	if radio_mapa_desbloqueado >= 8:
+		# Sectores gigantes (6x6, 8x8): 35% verde (1), 35% morado (3), 30% azul (5)
+		if r < 0.35:
+			return {"valor": 1, "tipo": "verde", "color": Color(0.023529412, 0.8980392, 0.1764706, 1)}
+		if r < 0.70:
+			return {"valor": 3, "tipo": "morado", "color": Color(0.62, 0.22, 0.92, 1)}
+		return {"valor": 5, "tipo": "azul", "color": Color(0.15, 0.55, 1.0, 1)}
+
+	# Sectores grandes (5x4, 5x5): 40% verde (1), 35% morado (3), 25% azul (5)
+	if r < 0.40:
+		return {"valor": 1, "tipo": "verde", "color": Color(0.023529412, 0.8980392, 0.1764706, 1)}
+	if r < 0.75:
+		return {"valor": 3, "tipo": "morado", "color": Color(0.62, 0.22, 0.92, 1)}
+	return {"valor": 5, "tipo": "azul", "color": Color(0.15, 0.55, 1.0, 1)}
+
+
+func _aplicar_apariencia_mineral(nodo_mineral: Node, info: Dictionary) -> void:
+	nodo_mineral.set_meta("valor_mineral", int(info["valor"]))
+	nodo_mineral.set_meta("tipo_mineral", str(info["tipo"]))
+	var mesh := nodo_mineral.get_node_or_null("MeshInstance3D") as MeshInstance3D
+	if mesh != null and mesh.material_override is StandardMaterial3D:
+		var mat := (mesh.material_override as StandardMaterial3D).duplicate() as StandardMaterial3D
+		mat.albedo_color = info["color"]
+		mesh.material_override = mat
+
+
+func instanciar_mineral_en_casilla(casilla: Vector3i, valor_forzado: int = 0) -> void:
 	if mineral_scene == null:
 		return
 	var centro_local := grid_map.map_to_local(casilla)
 	var centro_global := grid_map.to_global(centro_local)
 	var nuevo_mineral = mineral_scene.instantiate()
 	nuevo_mineral.position = to_local(centro_global + Vector3(0, -0.4, 0.3))
+	var info := _elegir_tipo_mineral()
+	if valor_forzado == 1:
+		info = {"valor": 1, "tipo": "verde", "color": Color(0.023529412, 0.8980392, 0.1764706, 1)}
+	elif valor_forzado == 3:
+		info = {"valor": 3, "tipo": "morado", "color": Color(0.62, 0.22, 0.92, 1)}
+	elif valor_forzado == 5:
+		info = {"valor": 5, "tipo": "azul", "color": Color(0.15, 0.55, 1.0, 1)}
+	_aplicar_apariencia_mineral(nuevo_mineral, info)
 	add_child(nuevo_mineral)
 
 func spawn_mineral_aleatorio() -> void:
@@ -427,12 +509,7 @@ func spawn_mineral_aleatorio() -> void:
 		casilla_mineral = CASILLA_INICIAL
 
 	# Instanciar el mineral visualmente centrado en la casilla elegida
-	var centro_local := grid_map.map_to_local(casilla_mineral)
-	var centro_global := grid_map.to_global(centro_local)
-
-	var nuevo_mineral = mineral_scene.instantiate()
-	nuevo_mineral.position = to_local(centro_global + Vector3(0, -0.4, 0.3))
-	add_child(nuevo_mineral)
+	instanciar_mineral_en_casilla(casilla_mineral)
 
 func reubicar_mineral_para_corredor() -> void:
 	var minerales := get_tree().get_nodes_in_group("minerales")
@@ -556,6 +633,26 @@ func expandir_mapa_5x5() -> bool:
 		"Sector adquirido: terreno expandido a 5x5."
 	)
 
+	return true
+
+
+func expandir_mapa_6x6() -> bool:
+	if mapa_6x6_desbloqueado or not mapa_5x5_desbloqueado:
+		return false
+
+	aplicar_progreso_mapa(8)
+	reubicar_mineral_para_corredor()
+	print("Sector adquirido: terreno expandido a 6x6.")
+	return true
+
+
+func expandir_mapa_8x8() -> bool:
+	if mapa_8x8_desbloqueado or not mapa_6x6_desbloqueado:
+		return false
+
+	aplicar_progreso_mapa(9)
+	reubicar_mineral_para_corredor()
+	print("Sector adquirido: terreno expandido a 8x8.")
 	return true
 
 func get_map_tier() -> int:

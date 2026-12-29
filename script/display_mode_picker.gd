@@ -39,7 +39,9 @@ func _ready() -> void:
 	atajos.text = "F11 o Alt+Enter · Alternar pantalla completa"
 	atajos.add_theme_font_size_override("font_size", 13)
 	add_child(atajos)
-	_sincronizar()
+	if DisplaySettings.has_signal("modo_cambiado"):
+		DisplaySettings.modo_cambiado.connect(_on_modo_cambiado)
+	_sincronizar(DisplaySettings.modo_activo())
 
 
 func _estilizar_selector(aplicar: Button) -> void:
@@ -81,12 +83,15 @@ func _estilizar_selector(aplicar: Button) -> void:
 	tema.set_constant("v_separation", "PopupMenu", 10)
 	popup.theme = tema
 
-func _process(_delta: float) -> void:
-	_sincronizar()
+func _on_modo_cambiado(modo: DisplayServer.WindowMode) -> void:
+	_ultimo_modo_mostrado = -1
+	_sincronizar(modo)
 
 
-func _sincronizar() -> void:
-	var modo := DisplaySettings.modo_activo()
+func _sincronizar(modo_objetivo: int = -1) -> void:
+	var modo: int = modo_objetivo if modo_objetivo >= 0 else DisplaySettings.modo_activo()
+	if modo == DisplayServer.WINDOW_MODE_EXCLUSIVE_FULLSCREEN:
+		modo = DisplayServer.WINDOW_MODE_FULLSCREEN
 	if modo == _ultimo_modo_mostrado:
 		return
 	var indice := selector.get_item_index(modo)
@@ -97,9 +102,10 @@ func _sincronizar() -> void:
 
 
 func _aplicar() -> void:
-	if DisplaySettings.aplicar(selector.get_selected_id()) != OK:
+	var seleccionado := selector.get_selected_id()
+	if DisplaySettings.aplicar(seleccionado) != OK:
 		_modo_activo.text = "No se pudo guardar la preferencia de pantalla."
 		_ultimo_modo_mostrado = DisplaySettings.modo_activo()
 	else:
 		_ultimo_modo_mostrado = -1
-		_sincronizar()
+		_sincronizar(seleccionado)

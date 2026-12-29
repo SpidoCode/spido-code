@@ -1,10 +1,8 @@
 [gd_scene format=3 uid="uid://dorjiuvlmgpes"]
 
 [ext_resource type="Script" uid="uid://xb6duvsny44v" path="res://script/menu_inicio.gd" id="1_leqng"]
-[ext_resource type="Texture2D" uid="uid://b2xmqppbtemv8" path="res://Fondos/estrellas_frames/frame_00.png" id="2_lkhye"]
-[ext_resource type="FontFile" uid="uid://b57mukfyvrtjb" path="res://assets/fonts/PixelifySans.ttf" id="3_pixelify"]
-
-[ext_resource type="Script" path="res://script/primary_button.gd" id="90_primary"]
+[ext_resource type="Texture2D" uid="uid://dykkad45xs1ne" path="res://Fondos/1.jpg" id="2_pwyh3"]
+[ext_resource type="Script" uid="uid://bkjxk74cvpgca" path="res://script/primary_button.gd" id="90_primary"]
 
 [sub_resource type="StyleBoxFlat" id="StyleBoxFlat_ppgcv"]
 content_margin_left = 16.0
@@ -116,28 +114,15 @@ layout_mode = 1
 anchors_preset = 15
 anchor_right = 1.0
 anchor_bottom = 1.0
+offset_left = -2.0
+offset_top = -5.0
+offset_right = -2.0
+offset_bottom = 5.0
 grow_horizontal = 2
 grow_vertical = 2
-texture = ExtResource("2_lkhye")
+texture = ExtResource("2_pwyh3")
 expand_mode = 1
 stretch_mode = 6
-
-[node name="Titulo" type="Label" parent="." unique_id=1829891911]
-layout_mode = 1
-offset_left = 20.0
-offset_top = 34.0
-offset_right = 1200.0
-offset_bottom = 250.0
-theme_override_fonts/font = ExtResource("3_pixelify")
-theme_override_colors/font_color = Color(0.956863, 0.964706, 0.94902, 1)
-theme_override_colors/font_shadow_color = Color(0.35, 0.08, 0.85, 0.8)
-theme_override_colors/font_outline_color = Color(0.12549, 0.156863, 0.2, 1)
-theme_override_constants/shadow_offset_x = 5
-theme_override_constants/shadow_offset_y = 7
-theme_override_constants/outline_size = 15
-theme_override_font_sizes/font_size = 150
-text = "SPIDOCODE"
-horizontal_alignment = 1
 
 [node name="PanelMenu" type="PanelContainer" parent="." unique_id=1374027253]
 layout_mode = 1
@@ -156,7 +141,6 @@ layout_mode = 2
 theme_override_constants/separation = 20
 
 [node name="BotonJugar" type="Button" parent="PanelMenu/ContenedorPrincipal" unique_id=2141127539]
-script = ExtResource("90_primary")
 layout_mode = 2
 theme_override_colors/font_color = Color(0.956863, 0.964706, 0.94902, 1)
 theme_override_colors/font_outline_color = Color(0.12549, 0.156863, 0.2, 1)
@@ -166,6 +150,7 @@ theme_override_styles/normal = SubResource("StyleBoxFlat_jc06o")
 theme_override_styles/pressed = SubResource("StyleBoxFlat_menu_pressed")
 theme_override_styles/hover = SubResource("StyleBoxFlat_menu_hover")
 text = "Continuar Partida"
+script = ExtResource("90_primary")
 
 [node name="BotonConfiguracion" type="Button" parent="PanelMenu/ContenedorPrincipal" unique_id=126250605]
 layout_mode = 2
@@ -202,7 +187,6 @@ layout_mode = 2
 theme_override_constants/separation = 0
 
 [node name="ButtonLogin" type="Button" parent="PanelPerfil/HBoxContainer" unique_id=2118172983]
-script = ExtResource("90_primary")
 layout_mode = 2
 theme_override_colors/font_color = Color(0.956863, 0.964706, 0.94902, 1)
 theme_override_colors/font_outline_color = Color(0.12549, 0.156863, 0.2, 1)
@@ -212,6 +196,7 @@ theme_override_styles/normal = SubResource("StyleBoxFlat_jc06o")
 theme_override_styles/pressed = SubResource("StyleBoxFlat_menu_pressed")
 theme_override_styles/hover = SubResource("StyleBoxFlat_menu_hover")
 text = "Iniciar Sesion"
+script = ExtResource("90_primary")
 
 [node name="ProfileDropdown" type="PanelContainer" parent="." unique_id=299738788]
 visible = false

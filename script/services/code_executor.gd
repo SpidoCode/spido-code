@@ -18,10 +18,23 @@ var _objective_id_at_start: String = ""
 var _objective_completed_at_start: bool = false
 
 const PALABRAS_RESERVADAS := [
-	"spid", "for", "while", "if", "else", "in", "range",
-	"not", "and", "or", "true", "false", "True", "False", "def"
+	"spid", "for", "while", "if", "elif", "else", "in", "range",
+	"not", "and", "or", "true", "false", "True", "False", "def",
+	"break", "continue", "return", "len"
 ]
 const MAX_FOR_ITER := 50
+const SENSORES_SIN_PARENTESIS := [
+	"spid.hay_mineral", "hay_mineral",
+	"spid.tiene_espacio", "tiene_espacio",
+	"spid.en_base", "en_base",
+	"spid.minerales_en_nave", "minerales_en_nave",
+	"spid.minerales_en_spid", "minerales_en_spid",
+	"spid.minerales_en_rover", "minerales_en_rover",
+	"spid.tamano_mundo", "tamano_mundo",
+	"spid.valor_mineral", "valor_mineral",
+	"spid.pos_x", "pos_x",
+	"spid.pos_y", "pos_y"
+]
 
 func _es_identificador_valido(nombre: String) -> bool:
 	var regex := RegEx.new()
@@ -35,6 +48,44 @@ func _es_lista_valida(expr: String) -> bool:
 	return limpia.begins_with("[") and limpia.ends_with("]")
 
 
+func _dividir_por_comas_nivel_cero(texto: String) -> Array[String]:
+	var partes: Array[String] = []
+	var actual := ""
+	var prof_par := 0
+	var prof_cor := 0
+	var comilla := ""
+	for i in range(texto.length()):
+		var c := texto[i]
+		if not comilla.is_empty():
+			actual += c
+			if c == comilla and (i == 0 or texto[i - 1] != "\\"):
+				comilla = ""
+			continue
+		if c == '"' or c == "'":
+			comilla = c
+			actual += c
+		elif c == "(":
+			prof_par += 1
+			actual += c
+		elif c == ")":
+			prof_par -= 1
+			actual += c
+		elif c == "[":
+			prof_cor += 1
+			actual += c
+		elif c == "]":
+			prof_cor -= 1
+			actual += c
+		elif c == "," and prof_par == 0 and prof_cor == 0:
+			partes.append(actual.strip_edges())
+			actual = ""
+		else:
+			actual += c
+	if not actual.strip_edges().is_empty() or not partes.is_empty():
+		partes.append(actual.strip_edges())
+	return partes
+
+
 func _parsear_elementos_lista(expr: String) -> Array:
 	var limpia := expr.strip_edges()
 	if not (limpia.begins_with("[") and limpia.ends_with("]")):
@@ -42,7 +93,7 @@ func _parsear_elementos_lista(expr: String) -> Array:
 	var contenido := limpia.substr(1, limpia.length() - 2).strip_edges()
 	if contenido.is_empty():
 		return []
-	var items := contenido.split(",")
+	var items := _dividir_por_comas_nivel_cero(contenido)
 	var res: Array = []
 	for item in items:
 		var it := item.strip_edges()
@@ -50,102 +101,282 @@ func _parsear_elementos_lista(expr: String) -> Array:
 			res.append(it.substr(1, it.length() - 2))
 		elif it.is_valid_int():
 			res.append(int(it))
+		elif it in ["True", "true"]:
+			res.append(true)
+		elif it in ["False", "false"]:
+			res.append(false)
 		else:
 			res.append(it)
 	return res
+
+
+func _parentesis_envuelven(texto: String) -> bool:
+	if not (texto.begins_with("(") and texto.ends_with(")")):
+		return false
+	var prof := 0
+	var comilla := ""
+	for i in range(texto.length()):
+		var c := texto[i]
+		if not comilla.is_empty():
+			if c == comilla and (i == 0 or texto[i - 1] != "\\"):
+				comilla = ""
+			continue
+		if c == '"' or c == "'":
+			comilla = c
+		elif c == "(":
+			prof += 1
+		elif c == ")":
+			prof -= 1
+			if prof == 0 and i < texto.length() - 1:
+				return false
+	return prof == 0
+
+
+func _buscar_operador_aritmetico_nivel_cero(texto: String, ops: Array[String]) -> Dictionary:
+	var prof_par := 0
+	var prof_cor := 0
+	var comilla := ""
+	for i in range(texto.length() - 1, -1, -1):
+		var c := texto[i]
+		if not comilla.is_empty():
+			if c == comilla and (i == 0 or texto[i - 1] != "\\"):
+				comilla = ""
+			continue
+		if c == '"' or c == "'":
+			comilla = c
+			continue
+		if c == ")":
+			prof_par += 1
+			continue
+		if c == "(":
+			prof_par -= 1
+			continue
+		if c == "]":
+			prof_cor += 1
+			continue
+		if c == "[":
+			prof_cor -= 1
+			continue
+		if prof_par != 0 or prof_cor != 0:
+			continue
+
+		for op in ops:
+			var len_op := op.length()
+			if i - len_op + 1 < 0:
+				continue
+			if texto.substr(i - len_op + 1, len_op) == op:
+				var pos := i - len_op + 1
+				# Evitar confundir '-' unario con '-' binario
+				if op == "-" or op == "+":
+					var antes := texto.substr(0, pos).strip_edges()
+					if antes.is_empty():
+						continue
+					var ultimo := antes[antes.length() - 1]
+					if ultimo in ["+", "-", "*", "/", "%", "(", "[", ","]:
+						continue
+				return {"found": true, "op": op, "pos": pos}
+	return {"found": false}
+
+
+func _extraer_acceso_indice(texto: String) -> Dictionary:
+	if not texto.ends_with("]"):
+		return {"ok": false}
+	var prof := 0
+	var comilla := ""
+	var pos_apertura := -1
+	for i in range(texto.length() - 1, -1, -1):
+		var c := texto[i]
+		if not comilla.is_empty():
+			if c == comilla and (i == 0 or texto[i - 1] != "\\"):
+				comilla = ""
+			continue
+		if c == '"' or c == "'":
+			comilla = c
+		elif c == "]":
+			prof += 1
+		elif c == "[":
+			prof -= 1
+			if prof == 0:
+				pos_apertura = i
+				break
+	if pos_apertura <= 0:
+		return {"ok": false}
+	var nombre := texto.substr(0, pos_apertura).strip_edges()
+	var idx_expr := texto.substr(pos_apertura + 1, texto.length() - pos_apertura - 2).strip_edges()
+	if not _es_identificador_valido(nombre) or idx_expr.is_empty():
+		return {"ok": false}
+	return {"ok": true, "nombre": nombre, "idx_expr": idx_expr}
 
 
 func _es_expresion_valida(expr: String) -> bool:
 	var limpia := expr.strip_edges()
 	if limpia.is_empty():
 		return false
+	if _parentesis_envuelven(limpia):
+		return _es_expresion_valida(limpia.substr(1, limpia.length() - 2))
+	if (limpia.begins_with('"') and limpia.ends_with('"') and limpia.length() >= 2) or (limpia.begins_with("'") and limpia.ends_with("'") and limpia.length() >= 2):
+		return true
+	if limpia in ["True", "False", "true", "false"]:
+		return true
 	if limpia.is_valid_int():
 		return true
+
+	var suma_res := _buscar_operador_aritmetico_nivel_cero(limpia, ["+", "-"])
+	if suma_res["found"]:
+		var izq := limpia.substr(0, suma_res["pos"])
+		var der := limpia.substr(suma_res["pos"] + suma_res["op"].length())
+		return _es_expresion_valida(izq) and _es_expresion_valida(der)
+
+	var mult_res := _buscar_operador_aritmetico_nivel_cero(limpia, ["//", "*", "%"])
+	if mult_res["found"]:
+		var izq := limpia.substr(0, mult_res["pos"])
+		var der := limpia.substr(mult_res["pos"] + mult_res["op"].length())
+		return _es_expresion_valida(izq) and _es_expresion_valida(der)
+
+	if limpia.begins_with("-") and limpia.length() > 1:
+		return _es_expresion_valida(limpia.substr(1))
+
+	if limpia.begins_with("len(") and limpia.ends_with(")"):
+		var arg_len := limpia.substr(4, limpia.length() - 5).strip_edges()
+		return _es_identificador_valido(arg_len) or _es_lista_valida(arg_len) or _es_expresion_valida(arg_len)
+
+	var idx_info := _extraer_acceso_indice(limpia)
+	if idx_info["ok"]:
+		return _es_expresion_valida(idx_info["idx_expr"])
+
 	if _es_identificador_valido(limpia):
 		return true
+
 	var limpia_lower := limpia.to_lower().replace(" ", "")
 	if limpia_lower in [
 		"spid.tamano_mundo()", "tamano_mundo()",
 		"spid.minerales_en_nave()", "minerales_en_nave()",
 		"spid.minerales_en_spid()", "minerales_en_spid()",
-		"spid.minerales_en_rover()", "minerales_en_rover()"
+		"spid.minerales_en_rover()", "minerales_en_rover()",
+		"spid.hay_mineral()", "hay_mineral()",
+		"spid.tiene_espacio()", "tiene_espacio()",
+		"spid.en_base()", "en_base()",
+		"spid.valor_mineral()", "valor_mineral()",
+		"spid.pos_x()", "pos_x()",
+		"spid.pos_y()", "pos_y()"
 	]:
 		return true
-	for op in ["+", "-", "*", "//"]:
-		if op in limpia and not limpia.begins_with("-"):
-			var partes := limpia.split(op, false, 1)
-			if partes.size() == 2:
-				return _es_expresion_valida(partes[0]) and _es_expresion_valida(partes[1])
 	return false
 
 
-func _evaluar_expresion(expr: String, variables_env: Dictionary, resultado: Dictionary) -> Dictionary:
+func _evaluar_expresion(expr: String, variables_env: Dictionary, resultado: Dictionary, evaluar_condicion: Callable = Callable()) -> Dictionary:
 	var limpia := expr.strip_edges()
 	if limpia.is_empty():
 		return {"ok": false, "message": "Expresión vacía."}
 
-	# 0. Literal string
-	if (limpia.begins_with('"') and limpia.ends_with('"')) or (limpia.begins_with("'") and limpia.ends_with("'")):
+	if _parentesis_envuelven(limpia):
+		return _evaluar_expresion(limpia.substr(1, limpia.length() - 2), variables_env, resultado, evaluar_condicion)
+
+	# 0. Literal string o booleano
+	if (limpia.begins_with('"') and limpia.ends_with('"') and limpia.length() >= 2) or (limpia.begins_with("'") and limpia.ends_with("'") and limpia.length() >= 2):
 		return {"ok": true, "val": limpia.substr(1, limpia.length() - 2)}
+	if limpia in ["True", "true"]:
+		return {"ok": true, "val": true}
+	if limpia in ["False", "false"]:
+		return {"ok": true, "val": false}
 
-	# 1. Operador +
-	if "+" in limpia:
-		var partes := limpia.split("+", false, 1)
-		var izq := _evaluar_expresion(partes[0], variables_env, resultado)
+	# 1. Operadores de suma/resta (nivel de precedencia más bajo)
+	var suma_res := _buscar_operador_aritmetico_nivel_cero(limpia, ["+", "-"])
+	if suma_res["found"]:
+		var op: String = suma_res["op"]
+		var izq_s := limpia.substr(0, suma_res["pos"])
+		var der_s := limpia.substr(suma_res["pos"] + op.length())
+		var izq := _evaluar_expresion(izq_s, variables_env, resultado, evaluar_condicion)
 		if not izq.get("ok", false):
 			return izq
-		var der := _evaluar_expresion(partes[1], variables_env, resultado)
+		var der := _evaluar_expresion(der_s, variables_env, resultado, evaluar_condicion)
 		if not der.get("ok", false):
 			return der
-		return {"ok": true, "val": int(izq["val"]) + int(der["val"])}
-
-	# 2. Operador - (no confundir con negativos como -1 al inicio)
-	if "-" in limpia and not limpia.begins_with("-"):
-		var partes := limpia.split("-", false, 1)
-		var izq := _evaluar_expresion(partes[0], variables_env, resultado)
-		if not izq.get("ok", false):
-			return izq
-		var der := _evaluar_expresion(partes[1], variables_env, resultado)
-		if not der.get("ok", false):
-			return der
+		if op == "+":
+			if izq["val"] is String or der["val"] is String:
+				return {"ok": true, "val": str(izq["val"]) + str(der["val"])}
+			return {"ok": true, "val": int(izq["val"]) + int(der["val"])}
 		return {"ok": true, "val": int(izq["val"]) - int(der["val"])}
 
-	# 3. Operador *
-	if "*" in limpia:
-		var partes := limpia.split("*", false, 1)
-		var izq := _evaluar_expresion(partes[0], variables_env, resultado)
+	# 2. Operadores de multiplicación/división entera/módulo
+	var mult_res := _buscar_operador_aritmetico_nivel_cero(limpia, ["//", "*", "%"])
+	if mult_res["found"]:
+		var op: String = mult_res["op"]
+		var izq_s := limpia.substr(0, mult_res["pos"])
+		var der_s := limpia.substr(mult_res["pos"] + op.length())
+		var izq := _evaluar_expresion(izq_s, variables_env, resultado, evaluar_condicion)
 		if not izq.get("ok", false):
 			return izq
-		var der := _evaluar_expresion(partes[1], variables_env, resultado)
+		var der := _evaluar_expresion(der_s, variables_env, resultado, evaluar_condicion)
 		if not der.get("ok", false):
 			return der
-		return {"ok": true, "val": int(izq["val"]) * int(der["val"])}
-
-	# 4. Operador //
-	if "//" in limpia:
-		var partes := limpia.split("//", false, 1)
-		var izq := _evaluar_expresion(partes[0], variables_env, resultado)
-		if not izq.get("ok", false):
-			return izq
-		var der := _evaluar_expresion(partes[1], variables_env, resultado)
-		if not der.get("ok", false):
-			return der
+		if op == "*":
+			return {"ok": true, "val": int(izq["val"]) * int(der["val"])}
 		var divisor: int = int(der["val"])
 		if divisor == 0:
 			return {"ok": false, "message": "División por cero no permitida."}
-		return {"ok": true, "val": floori(float(izq["val"]) / float(divisor))}
+		if op == "//":
+			return {"ok": true, "val": floori(float(izq["val"]) / float(divisor))}
+		return {"ok": true, "val": int(izq["val"]) % divisor}
 
-	# 5. Literal entero
+	# 3. Operador unario negativo
+	if limpia.begins_with("-") and limpia.length() > 1:
+		var resto := limpia.substr(1).strip_edges()
+		if resto.is_valid_int():
+			return {"ok": true, "val": -int(resto)}
+		var sub := _evaluar_expresion(resto, variables_env, resultado, evaluar_condicion)
+		if not sub.get("ok", false):
+			return sub
+		return {"ok": true, "val": -int(sub["val"])}
+
+	# 4. Función len(...)
+	if limpia.begins_with("len(") and limpia.ends_with(")"):
+		var arg_len := limpia.substr(4, limpia.length() - 5).strip_edges()
+		if _es_lista_valida(arg_len):
+			return {"ok": true, "val": _parsear_elementos_lista(arg_len).size()}
+		var res_len := _evaluar_expresion(arg_len, variables_env, resultado, evaluar_condicion)
+		if not res_len.get("ok", false):
+			return res_len
+		var val_len = res_len["val"]
+		if val_len is Array:
+			return {"ok": true, "val": val_len.size()}
+		if val_len is String:
+			return {"ok": true, "val": val_len.length()}
+		return {"ok": false, "message": "len() solo se puede usar con listas o textos."}
+
+	# 5. Acceso por índice lista[i]
+	var idx_info := _extraer_acceso_indice(limpia)
+	if idx_info["ok"]:
+		var nombre_lista: String = idx_info["nombre"]
+		if not variables_env.has(nombre_lista):
+			return {"ok": false, "message": "La lista '" + nombre_lista + "' no ha sido definida."}
+		var contenedor = variables_env[nombre_lista]
+		if not (contenedor is Array):
+			return {"ok": false, "message": "'" + nombre_lista + "' no es una lista indexable."}
+		if resultado.has("variables_used") and nombre_lista not in resultado["variables_used"]:
+			resultado["variables_used"].append(nombre_lista)
+		var res_idx := _evaluar_expresion(idx_info["idx_expr"], variables_env, resultado, evaluar_condicion)
+		if not res_idx.get("ok", false):
+			return res_idx
+		var idx: int = int(res_idx["val"])
+		var arr: Array = contenedor
+		if idx < 0:
+			idx = arr.size() + idx
+		if idx < 0 or idx >= arr.size():
+			return {"ok": false, "message": "Índice %d fuera de rango para la lista '%s' (tamaño %d)." % [int(res_idx["val"]), nombre_lista, arr.size()]}
+		return {"ok": true, "val": arr[idx]}
+
+	# 6. Literal entero
 	if limpia.is_valid_int():
 		return {"ok": true, "val": int(limpia)}
 
-	# 6. Variable del entorno
+	# 7. Variable del entorno
 	if variables_env.has(limpia):
 		if resultado.has("variables_used") and limpia not in resultado["variables_used"]:
 			resultado["variables_used"].append(limpia)
 		return {"ok": true, "val": variables_env[limpia]}
 
-	# 7. Métodos de telemetría de Spid
+	# 8. Métodos de telemetría de Spid
 	var limpia_lower := limpia.to_lower().replace(" ", "")
 	if limpia_lower in ["spid.tamano_mundo()", "tamano_mundo()"]:
 		var val := 3
@@ -184,7 +415,283 @@ func _evaluar_expresion(expr: String, variables_env: Dictionary, resultado: Dict
 					val = spid.minerales_en_rover()
 		return {"ok": true, "val": val}
 
+	if limpia_lower in ["spid.valor_mineral()", "valor_mineral()"]:
+		var val := 0
+		var root := Engine.get_main_loop() as SceneTree
+		if root != null and root.current_scene != null:
+			var spid = root.current_scene.find_child("Spid", true, false)
+			if spid != null and spid.has_method("valor_mineral"):
+				val = spid.valor_mineral()
+		return {"ok": true, "val": val}
+
+	if limpia_lower in ["spid.pos_x()", "pos_x()"]:
+		var val := 0
+		var root := Engine.get_main_loop() as SceneTree
+		if root != null and root.current_scene != null:
+			var spid = root.current_scene.find_child("Spid", true, false)
+			if spid != null and spid.has_method("pos_x"):
+				val = spid.pos_x()
+		return {"ok": true, "val": val}
+
+	if limpia_lower in ["spid.pos_y()", "pos_y()"]:
+		var val := 0
+		var root := Engine.get_main_loop() as SceneTree
+		if root != null and root.current_scene != null:
+			var spid = root.current_scene.find_child("Spid", true, false)
+			if spid != null and spid.has_method("pos_y"):
+				val = spid.pos_y()
+		return {"ok": true, "val": val}
+
+	if limpia_lower in ["spid.hay_mineral()", "hay_mineral()", "spid.tiene_espacio()", "tiene_espacio()", "spid.en_base()", "en_base()"]:
+		if evaluar_condicion.is_valid():
+			var b: bool = bool(evaluar_condicion.call(limpia))
+			return {"ok": true, "val": b}
+		return {"ok": true, "val": false}
+
 	return {"ok": false, "message": "La variable o identificador '" + limpia + "' no ha sido definida."}
+
+
+func _buscar_operador_logico_nivel_cero(texto: String, palabras: Array[String], simbolos: Array[String]) -> Dictionary:
+	var prof_par := 0
+	var prof_cor := 0
+	var comilla := ""
+	for i in range(texto.length() - 1, -1, -1):
+		var c := texto[i]
+		if not comilla.is_empty():
+			if c == comilla and (i == 0 or texto[i - 1] != "\\"):
+				comilla = ""
+			continue
+		if c == '"' or c == "'":
+			comilla = c
+			continue
+		if c == ")":
+			prof_par += 1
+			continue
+		if c == "(":
+			prof_par -= 1
+			continue
+		if c == "]":
+			prof_cor += 1
+			continue
+		if c == "[":
+			prof_cor -= 1
+			continue
+		if prof_par != 0 or prof_cor != 0:
+			continue
+
+		for sim in simbolos:
+			var len_s := sim.length()
+			var pos_s := i - len_s + 1
+			if pos_s >= 0 and texto.substr(pos_s, len_s) == sim:
+				# Si es '&' o '|', evitar partir a la mitad '&&' o '||'
+				if len_s == 1 and pos_s > 0 and texto[pos_s - 1] == sim:
+					continue
+				return {"found": true, "op": sim, "pos": pos_s, "len": len_s}
+
+		for pal in palabras:
+			var len_p := pal.length()
+			var pos_p := i - len_p + 1
+			if pos_p >= 0 and texto.substr(pos_p, len_p).to_lower() == pal:
+				var antes_ok := (pos_p == 0) or (texto[pos_p - 1] in [" ", "\t", "(", ")"])
+				var despues_idx := pos_p + len_p
+				var despues_ok := (despues_idx >= texto.length()) or (texto[despues_idx] in [" ", "\t", "(", ")"])
+				if antes_ok and despues_ok:
+					return {"found": true, "op": pal, "pos": pos_p, "len": len_p}
+	return {"found": false}
+
+
+func _buscar_comparacion_nivel_cero(texto: String) -> Dictionary:
+	var ops := ["==", "!=", "<=", ">=", "<", ">"]
+	var prof_par := 0
+	var prof_cor := 0
+	var comilla := ""
+	for i in range(texto.length()):
+		var c := texto[i]
+		if not comilla.is_empty():
+			if c == comilla and (i == 0 or texto[i - 1] != "\\"):
+				comilla = ""
+			continue
+		if c == '"' or c == "'":
+			comilla = c
+			continue
+		if c == "(":
+			prof_par += 1
+			continue
+		if c == ")":
+			prof_par -= 1
+			continue
+		if c == "[":
+			prof_cor += 1
+			continue
+		if c == "]":
+			prof_cor -= 1
+			continue
+		if prof_par != 0 or prof_cor != 0:
+			continue
+
+		for op in ops:
+			if texto.substr(i, op.length()) == op:
+				return {"found": true, "op": op, "pos": i}
+	return {"found": false}
+
+
+func _validar_condicion(cond: String) -> Dictionary:
+	var limpia := cond.strip_edges()
+	if limpia.is_empty():
+		return {"ok": false, "message": "La condición está vacía."}
+
+	if _parentesis_envuelven(limpia):
+		return _validar_condicion(limpia.substr(1, limpia.length() - 2))
+
+	var res_or := _buscar_operador_logico_nivel_cero(limpia, ["or"], ["||", "|"])
+	if res_or["found"]:
+		var izq := _validar_condicion(limpia.substr(0, res_or["pos"]))
+		if not izq["ok"]:
+			return izq
+		return _validar_condicion(limpia.substr(res_or["pos"] + res_or["len"]))
+
+	var res_and := _buscar_operador_logico_nivel_cero(limpia, ["and"], ["&&", "&"])
+	if res_and["found"]:
+		var izq := _validar_condicion(limpia.substr(0, res_and["pos"]))
+		if not izq["ok"]:
+			return izq
+		return _validar_condicion(limpia.substr(res_and["pos"] + res_and["len"]))
+
+	var limpia_lower := limpia.to_lower()
+	if limpia_lower.begins_with("not ") or limpia_lower.begins_with("not("):
+		return _validar_condicion(limpia.substr(3))
+
+	var comp := _buscar_comparacion_nivel_cero(limpia)
+	if comp["found"]:
+		var izq_s := limpia.substr(0, comp["pos"]).strip_edges()
+		var der_s := limpia.substr(comp["pos"] + comp["op"].length()).strip_edges()
+		if izq_s in SENSORES_SIN_PARENTESIS:
+			return {"ok": false, "message": "Te faltaron los paréntesis '()' en la función: usa '" + izq_s + "()'"}
+		if _es_expresion_valida(izq_s) and _es_expresion_valida(der_s):
+			return {"ok": true}
+		return {"ok": false, "message": "Comparación inválida: '" + limpia + "'."}
+
+	if "=" in limpia:
+		return {"ok": false, "message": "Usaste '=' en una condición. Para comparar usa '==', '<', '<=', '>', '>=' o '!='."}
+
+	if limpia in SENSORES_SIN_PARENTESIS:
+		return {"ok": false, "message": "Te faltaron los paréntesis de la función: usa '" + limpia + "()'"}
+
+	if limpia in ["True", "False", "true", "false"]:
+		return {"ok": true}
+
+	if limpia_lower.replace(" ", "") in [
+		"spid.hay_mineral()", "hay_mineral()",
+		"spid.tiene_espacio()", "tiene_espacio()",
+		"spid.en_base()", "en_base()"
+	]:
+		return {"ok": true}
+
+	if _es_expresion_valida(limpia):
+		return {"ok": true}
+
+	return {"ok": false, "message": "Condición no reconocida: '" + limpia + "'."}
+
+
+func _es_verdadero(val) -> bool:
+	if val is bool:
+		return val
+	if val is int or val is float:
+		return val != 0
+	if val is String:
+		return not val.is_empty()
+	if val is Array:
+		return not val.is_empty()
+	return val != null
+
+
+func _evaluar_condicion_booleana(
+	cond: String,
+	evaluar_condicion: Callable,
+	variables_env: Dictionary,
+	resultado: Dictionary
+) -> Dictionary:
+	var limpia := cond.strip_edges()
+	if _parentesis_envuelven(limpia):
+		return await _evaluar_condicion_booleana(limpia.substr(1, limpia.length() - 2), evaluar_condicion, variables_env, resultado)
+
+	var res_or := _buscar_operador_logico_nivel_cero(limpia, ["or"], ["||", "|"])
+	if res_or["found"]:
+		var izq := await _evaluar_condicion_booleana(limpia.substr(0, res_or["pos"]), evaluar_condicion, variables_env, resultado)
+		if not izq.get("ok", false):
+			return izq
+		if izq["val"]:
+			return {"ok": true, "val": true}
+		return await _evaluar_condicion_booleana(limpia.substr(res_or["pos"] + res_or["len"]), evaluar_condicion, variables_env, resultado)
+
+	var res_and := _buscar_operador_logico_nivel_cero(limpia, ["and"], ["&&", "&"])
+	if res_and["found"]:
+		var izq := await _evaluar_condicion_booleana(limpia.substr(0, res_and["pos"]), evaluar_condicion, variables_env, resultado)
+		if not izq.get("ok", false):
+			return izq
+		if not izq["val"]:
+			return {"ok": true, "val": false}
+		return await _evaluar_condicion_booleana(limpia.substr(res_and["pos"] + res_and["len"]), evaluar_condicion, variables_env, resultado)
+
+	var limpia_lower := limpia.to_lower()
+	if limpia_lower.begins_with("not ") or limpia_lower.begins_with("not("):
+		var sub := await _evaluar_condicion_booleana(limpia.substr(3), evaluar_condicion, variables_env, resultado)
+		if not sub.get("ok", false):
+			return sub
+		return {"ok": true, "val": not bool(sub["val"])}
+
+	var comp := _buscar_comparacion_nivel_cero(limpia)
+	if comp["found"]:
+		var op: String = comp["op"]
+		var izq_s := limpia.substr(0, comp["pos"]).strip_edges()
+		var der_s := limpia.substr(comp["pos"] + op.length()).strip_edges()
+		var izq_r := _evaluar_expresion(izq_s, variables_env, resultado, evaluar_condicion)
+		if not izq_r.get("ok", false):
+			return izq_r
+		var der_r := _evaluar_expresion(der_s, variables_env, resultado, evaluar_condicion)
+		if not der_r.get("ok", false):
+			return der_r
+		var a = izq_r["val"]
+		var b = der_r["val"]
+		var res_comp := false
+		match op:
+			"==":
+				res_comp = str(a) == str(b) if (a is String or b is String) else (a == b)
+			"!=":
+				res_comp = str(a) != str(b) if (a is String or b is String) else (a != b)
+			"<":
+				res_comp = int(a) < int(b)
+			"<=":
+				res_comp = int(a) <= int(b)
+			">":
+				res_comp = int(a) > int(b)
+			">=":
+				res_comp = int(a) >= int(b)
+		return {"ok": true, "val": res_comp}
+
+	if limpia in ["True", "true"]:
+		if evaluar_condicion.is_valid():
+			return {"ok": true, "val": bool(await evaluar_condicion.call(limpia))}
+		return {"ok": true, "val": true}
+	if limpia in ["False", "false"]:
+		if evaluar_condicion.is_valid():
+			return {"ok": true, "val": bool(await evaluar_condicion.call(limpia))}
+		return {"ok": true, "val": false}
+
+	var sin_espacios := limpia_lower.replace(" ", "")
+	if sin_espacios in [
+		"spid.hay_mineral()", "hay_mineral()",
+		"spid.tiene_espacio()", "tiene_espacio()",
+		"spid.en_base()", "en_base()"
+	]:
+		if evaluar_condicion.is_valid():
+			return {"ok": true, "val": bool(await evaluar_condicion.call(limpia))}
+		return {"ok": true, "val": false}
+
+	var expr_r := _evaluar_expresion(limpia, variables_env, resultado, evaluar_condicion)
+	if not expr_r.get("ok", false):
+		return expr_r
+	return {"ok": true, "val": _es_verdadero(expr_r["val"])}
 
 func detener_ejecucion() -> void:
 	if ejecutando:
@@ -239,11 +746,10 @@ func ejecutar_codigo(
 	esperando_paso = false
 	ejecucion_iniciada.emit(codigo)
 
-	if not GestorSintaxis.validar_codigo(codigo):
+	var res_sintaxis: Dictionary = GestorSintaxis.validar_codigo_detallado(codigo) if GestorSintaxis.has_method("validar_codigo_detallado") else {"ok": GestorSintaxis.validar_codigo(codigo)}
+	if not res_sintaxis.get("ok", false):
 		resultado["error_type"] = "sintaxis_bloqueada"
-		resultado["error_message"] = (
-			"El código utiliza una estructura que todavía no está desbloqueada."
-		)
+		resultado["error_message"] = str(res_sintaxis.get("message", "El código utiliza una estructura que todavía no está desbloqueada."))
 		resultado["errors"].append({
 			"type": resultado["error_type"],
 			"line": 0,
@@ -277,7 +783,109 @@ func ejecutar_codigo(
 				int(instruccion.get("loop_iteration", 0))
 			)
 
+	var res_bloque := await _ejecutar_bloque(
+		instrucciones,
+		funciones_env,
+		ejecutar_comando,
+		evaluar_condicion,
+		resultado,
+		variables_env,
+		0
+	)
+	if not res_bloque.get("ok", false):
+		_finalizar(resultado)
+		return resultado
+
+	resultado["success"] = true
+	_finalizar(resultado)
+	return resultado
+
+
+func _emitir_error_runtime(num_linea: int, cont_linea: String, mensaje: String, resultado: Dictionary, tipo: String = "ejecucion") -> void:
+	var err := {
+		"type": tipo,
+		"line": num_linea,
+		"content": cont_linea,
+		"message": mensaje
+	}
+	resultado["error_type"] = err["type"]
+	resultado["error_message"] = err["message"]
+	resultado["errors"].append(err)
+	error_detectado.emit(err)
+
+
+func _resolver_rango_for(instruccion: Dictionary, variables_env: Dictionary, resultado: Dictionary, evaluar_condicion: Callable) -> Dictionary:
+	var tipo_for: String = str(instruccion.get("tipo_for", "range"))
+	var num_linea: int = int(instruccion.get("numero", 0))
+	var cont_linea: String = str(instruccion.get("contenido", ""))
+
+	if tipo_for == "lista":
+		var elementos: Array = []
+		if instruccion.has("list_var") and not str(instruccion["list_var"]).is_empty():
+			var l_var: String = str(instruccion["list_var"])
+			if not variables_env.has(l_var) or not (variables_env[l_var] is Array):
+				return {"ok": false, "message": "La lista '" + l_var + "' no ha sido definida."}
+			elementos = variables_env[l_var]
+			if resultado.has("variables_used") and l_var not in resultado["variables_used"]:
+				resultado["variables_used"].append(l_var)
+		else:
+			elementos = instruccion.get("list_literal", [])
+		return {"ok": true, "valores": elementos}
+
+	if tipo_for == "range":
+		var rep: int = int(instruccion.get("repeticiones", 1))
+		var r_var: String = str(instruccion.get("range_var", ""))
+		if not r_var.is_empty():
+			var r_eval := _evaluar_expresion(r_var, variables_env, resultado, evaluar_condicion)
+			if not r_eval.get("ok", false):
+				return {"ok": false, "message": r_eval.get("message", "Error en range().")}
+			rep = int(r_eval["val"])
+			var val_rep := _validar_repeticiones_for(rep, cont_linea, num_linea)
+			if not val_rep.get("ok", false):
+				return {"ok": false, "message": val_rep["error"]["message"]}
+		var valores: Array = []
+		for i in range(rep):
+			valores.append(i)
+		return {"ok": true, "valores": valores}
+
+	# range_ext: range(inicio, fin) o range(inicio, fin, paso)
+	var args: Array = instruccion.get("range_args", [])
+	var vals_args: Array[int] = []
+	for a in args:
+		var ev := _evaluar_expresion(str(a), variables_env, resultado, evaluar_condicion)
+		if not ev.get("ok", false):
+			return {"ok": false, "message": ev.get("message", "Error en argumento de range().")}
+		vals_args.append(int(ev["val"]))
+
+	var inicio: int = vals_args[0]
+	var fin: int = vals_args[1]
+	var paso: int = 1 if vals_args.size() < 3 else vals_args[2]
+	if paso == 0:
+		return {"ok": false, "message": "El paso de range() no puede ser cero."}
+
+	var seq: Array = []
+	var actual := inicio
+	while (paso > 0 and actual < fin) or (paso < 0 and actual > fin):
+		seq.append(actual)
+		if seq.size() > MAX_FOR_ITER:
+			return {"ok": false, "message": "Por seguridad, el bucle no puede superar %d repeticiones." % MAX_FOR_ITER}
+		actual += paso
+	return {"ok": true, "valores": seq}
+
+
+func _ejecutar_bloque(
+	instrucciones: Array,
+	funciones_env: Dictionary,
+	ejecutar_comando: Callable,
+	evaluar_condicion: Callable,
+	resultado: Dictionary,
+	variables_env: Dictionary,
+	profundidad: int = 0
+) -> Dictionary:
 	for instruccion in instrucciones:
+		if detener_solicitado:
+			break
+
 		var tipo: String = instruccion.get("tipo", "comando")
 
 		if tipo == "def":
@@ -295,12 +903,45 @@ func ejecutar_codigo(
 					resultado["functions_defined_with_params"] = []
 				if fn_name not in resultado["functions_defined_with_params"]:
 					resultado["functions_defined_with_params"].append(fn_name)
-			var num_linea: int = int(instruccion.get("numero", 0))
-			var cont_linea: String = str(instruccion.get("contenido", ""))
-			linea_iniciada.emit(num_linea, cont_linea)
-			await _esperar_paso_si_aplica(num_linea, cont_linea)
-			linea_finalizada.emit(num_linea, cont_linea)
+			var num_linea_def: int = int(instruccion.get("numero", 0))
+			var cont_linea_def: String = str(instruccion.get("contenido", ""))
+			linea_iniciada.emit(num_linea_def, cont_linea_def)
+			await _esperar_paso_si_aplica(num_linea_def, cont_linea_def)
+			linea_finalizada.emit(num_linea_def, cont_linea_def)
 			continue
+
+		if tipo == "break":
+			var num_b: int = int(instruccion.get("numero", 0))
+			var cont_b: String = str(instruccion.get("contenido", "break"))
+			linea_iniciada.emit(num_b, cont_b)
+			await _esperar_paso_si_aplica(num_b, cont_b)
+			linea_finalizada.emit(num_b, cont_b)
+			return {"ok": true, "control": "break"}
+
+		if tipo == "continue":
+			var num_c: int = int(instruccion.get("numero", 0))
+			var cont_c: String = str(instruccion.get("contenido", "continue"))
+			linea_iniciada.emit(num_c, cont_c)
+			await _esperar_paso_si_aplica(num_c, cont_c)
+			linea_finalizada.emit(num_c, cont_c)
+			return {"ok": true, "control": "continue"}
+
+		if tipo == "return":
+			var num_r: int = int(instruccion.get("numero", 0))
+			var cont_r: String = str(instruccion.get("contenido", "return"))
+			linea_iniciada.emit(num_r, cont_r)
+			await _esperar_paso_si_aplica(num_r, cont_r)
+			var ret_val = null
+			var ret_expr: String = str(instruccion.get("return_expr", ""))
+			if not ret_expr.is_empty():
+				var ev_ret := _evaluar_expresion(ret_expr, variables_env, resultado, evaluar_condicion)
+				if not ev_ret.get("ok", false):
+					_emitir_error_runtime(num_r, cont_r, ev_ret.get("message", "Error en return."), resultado)
+					linea_finalizada.emit(num_r, cont_r)
+					return {"ok": false}
+				ret_val = ev_ret["val"]
+			linea_finalizada.emit(num_r, cont_r)
+			return {"ok": true, "control": "return", "return_val": ret_val}
 
 		if tipo == "llamada_funcion":
 			if instruccion.has("loop_var") and instruccion.has("loop_val"):
@@ -311,11 +952,11 @@ func ejecutar_codigo(
 				ejecutar_comando,
 				evaluar_condicion,
 				resultado,
-				variables_env
+				variables_env,
+				profundidad
 			)
 			if not res_fn.get("ok", false):
-				_finalizar(resultado)
-				return resultado
+				return {"ok": false}
 			continue
 
 		if tipo == "asignacion":
@@ -329,27 +970,63 @@ func ejecutar_codigo(
 
 			var var_name: String = instruccion["var_name"]
 			var var_expr: String = instruccion["var_expr"]
-			var res_expr := _evaluar_expresion(var_expr, variables_env, resultado)
+			var res_expr := _evaluar_expresion(var_expr, variables_env, resultado, evaluar_condicion)
 
 			if not res_expr.get("ok", false):
-				var err_asig := {
-					"type": "ejecucion",
-					"line": num_linea,
-					"content": cont_linea,
-					"message": res_expr.get("message", "Error al evaluar la variable '" + var_expr + "'.")
-				}
-				resultado["error_type"] = err_asig["type"]
-				resultado["error_message"] = err_asig["message"]
-				resultado["errors"].append(err_asig)
-				error_detectado.emit(err_asig)
-				_finalizar(resultado)
-				return resultado
+				_emitir_error_runtime(num_linea, cont_linea, res_expr.get("message", "Error al evaluar '" + var_expr + "'."), resultado)
+				linea_finalizada.emit(num_linea, cont_linea)
+				return {"ok": false}
 
-			var val: int = int(res_expr["val"])
-			variables_env[var_name] = val
+			variables_env[var_name] = res_expr["val"]
 			if var_name not in resultado["variables_defined"]:
 				resultado["variables_defined"].append(var_name)
+			linea_finalizada.emit(num_linea, cont_linea)
+			continue
 
+		if tipo == "asignacion_compuesta":
+			var num_linea: int = instruccion["numero"]
+			var cont_linea: String = instruccion["contenido"]
+			linea_iniciada.emit(num_linea, cont_linea)
+			await _esperar_paso_si_aplica(num_linea, cont_linea)
+			if detener_solicitado:
+				linea_finalizada.emit(num_linea, cont_linea)
+				break
+
+			var var_name: String = instruccion["var_name"]
+			if not variables_env.has(var_name):
+				_emitir_error_runtime(num_linea, cont_linea, "La variable '" + var_name + "' no ha sido definida antes de '" + instruccion["op"] + "'.", resultado)
+				linea_finalizada.emit(num_linea, cont_linea)
+				return {"ok": false}
+
+			var res_expr := _evaluar_expresion(instruccion["var_expr"], variables_env, resultado, evaluar_condicion)
+			if not res_expr.get("ok", false):
+				_emitir_error_runtime(num_linea, cont_linea, res_expr.get("message", "Error al evaluar expresión."), resultado)
+				linea_finalizada.emit(num_linea, cont_linea)
+				return {"ok": false}
+
+			var actual: int = int(variables_env[var_name])
+			var delta: int = int(res_expr["val"])
+			match instruccion["op"]:
+				"+=":
+					variables_env[var_name] = actual + delta
+				"-=":
+					variables_env[var_name] = actual - delta
+				"*=":
+					variables_env[var_name] = actual * delta
+				"//=":
+					if delta == 0:
+						_emitir_error_runtime(num_linea, cont_linea, "División por cero no permitida.", resultado)
+						linea_finalizada.emit(num_linea, cont_linea)
+						return {"ok": false}
+					variables_env[var_name] = floori(float(actual) / float(delta))
+				"%=":
+					if delta == 0:
+						_emitir_error_runtime(num_linea, cont_linea, "Módulo por cero no permitido.", resultado)
+						linea_finalizada.emit(num_linea, cont_linea)
+						return {"ok": false}
+					variables_env[var_name] = actual % delta
+			if resultado.has("variables_used") and var_name not in resultado["variables_used"]:
+				resultado["variables_used"].append(var_name)
 			linea_finalizada.emit(num_linea, cont_linea)
 			continue
 
@@ -359,10 +1036,86 @@ func ejecutar_codigo(
 			linea_iniciada.emit(num_linea, cont_linea)
 			await _esperar_paso_si_aplica(num_linea, cont_linea)
 			var var_name: String = instruccion["var_name"]
-			var var_elems: Array = instruccion.get("var_elements", [])
+			var var_elems: Array = instruccion.get("var_elements", []).duplicate(true)
 			variables_env[var_name] = var_elems
 			if var_name not in resultado["variables_defined"]:
 				resultado["variables_defined"].append(var_name)
+			linea_finalizada.emit(num_linea, cont_linea)
+			continue
+
+		if tipo == "asignacion_indice":
+			var num_linea: int = instruccion["numero"]
+			var cont_linea: String = instruccion["contenido"]
+			linea_iniciada.emit(num_linea, cont_linea)
+			await _esperar_paso_si_aplica(num_linea, cont_linea)
+			var var_name: String = instruccion["var_name"]
+			if not variables_env.has(var_name) or not (variables_env[var_name] is Array):
+				_emitir_error_runtime(num_linea, cont_linea, "'" + var_name + "' no es una lista definida.", resultado)
+				linea_finalizada.emit(num_linea, cont_linea)
+				return {"ok": false}
+			var ev_idx := _evaluar_expresion(instruccion["idx_expr"], variables_env, resultado, evaluar_condicion)
+			if not ev_idx.get("ok", false):
+				_emitir_error_runtime(num_linea, cont_linea, ev_idx.get("message", "Índice inválido."), resultado)
+				linea_finalizada.emit(num_linea, cont_linea)
+				return {"ok": false}
+			var ev_val := _evaluar_expresion(instruccion["var_expr"], variables_env, resultado, evaluar_condicion)
+			if not ev_val.get("ok", false):
+				_emitir_error_runtime(num_linea, cont_linea, ev_val.get("message", "Valor inválido."), resultado)
+				linea_finalizada.emit(num_linea, cont_linea)
+				return {"ok": false}
+			var arr: Array = variables_env[var_name]
+			var idx: int = int(ev_idx["val"])
+			if idx < 0:
+				idx = arr.size() + idx
+			if idx < 0 or idx >= arr.size():
+				_emitir_error_runtime(num_linea, cont_linea, "Índice %d fuera de rango para '%s'." % [int(ev_idx["val"]), var_name], resultado)
+				linea_finalizada.emit(num_linea, cont_linea)
+				return {"ok": false}
+			arr[idx] = ev_val["val"]
+			linea_finalizada.emit(num_linea, cont_linea)
+			continue
+
+		if tipo == "metodo_lista":
+			var num_linea: int = instruccion["numero"]
+			var cont_linea: String = instruccion["contenido"]
+			linea_iniciada.emit(num_linea, cont_linea)
+			await _esperar_paso_si_aplica(num_linea, cont_linea)
+			var var_name: String = instruccion["var_name"]
+			if not variables_env.has(var_name) or not (variables_env[var_name] is Array):
+				_emitir_error_runtime(num_linea, cont_linea, "'" + var_name + "' no es una lista definida.", resultado)
+				linea_finalizada.emit(num_linea, cont_linea)
+				return {"ok": false}
+			var arr_m: Array = variables_env[var_name]
+			if resultado.has("variables_used") and var_name not in resultado["variables_used"]:
+				resultado["variables_used"].append(var_name)
+			if instruccion["metodo"] == "append":
+				var ev_a := _evaluar_expresion(instruccion["arg_expr"], variables_env, resultado, evaluar_condicion)
+				if not ev_a.get("ok", false):
+					_emitir_error_runtime(num_linea, cont_linea, ev_a.get("message", "Error en append()."), resultado)
+					linea_finalizada.emit(num_linea, cont_linea)
+					return {"ok": false}
+				arr_m.append(ev_a["val"])
+			elif instruccion["metodo"] == "pop":
+				if arr_m.is_empty():
+					_emitir_error_runtime(num_linea, cont_linea, "No se puede hacer pop() en una lista vacía.", resultado)
+					linea_finalizada.emit(num_linea, cont_linea)
+					return {"ok": false}
+				if str(instruccion.get("arg_expr", "")).is_empty():
+					arr_m.pop_back()
+				else:
+					var ev_p := _evaluar_expresion(instruccion["arg_expr"], variables_env, resultado, evaluar_condicion)
+					if not ev_p.get("ok", false):
+						_emitir_error_runtime(num_linea, cont_linea, ev_p.get("message", "Error en pop()."), resultado)
+						linea_finalizada.emit(num_linea, cont_linea)
+						return {"ok": false}
+					var idx_p: int = int(ev_p["val"])
+					if idx_p < 0:
+						idx_p = arr_m.size() + idx_p
+					if idx_p < 0 or idx_p >= arr_m.size():
+						_emitir_error_runtime(num_linea, cont_linea, "Índice fuera de rango en pop().", resultado)
+						linea_finalizada.emit(num_linea, cont_linea)
+						return {"ok": false}
+					arr_m.remove_at(idx_p)
 			linea_finalizada.emit(num_linea, cont_linea)
 			continue
 
@@ -377,55 +1130,124 @@ func ejecutar_codigo(
 				linea_finalizada.emit(num_linea, cont_linea)
 				break
 
-			var cumple_condicion: bool = false
-			if evaluar_condicion.is_valid():
-				cumple_condicion = await evaluar_condicion.call(instruccion["condition"])
-
+			var res_cond := await _evaluar_condicion_booleana(instruccion["condition"], evaluar_condicion, variables_env, resultado)
+			if not res_cond.get("ok", false):
+				_emitir_error_runtime(num_linea, cont_linea, res_cond.get("message", "Error al evaluar condición."), resultado)
+				linea_finalizada.emit(num_linea, cont_linea)
+				return {"ok": false}
+			var cumple_condicion: bool = bool(res_cond["val"])
 			if instruccion.get("inverted", false):
 				cumple_condicion = not cumple_condicion
 
 			resultado["if_evaluations"] = resultado.get("if_evaluations", 0) + 1
 
+			var rama_ejecutada := false
 			if cumple_condicion:
+				rama_ejecutada = true
 				resultado["if_branch_taken"] = true
-				for sub_instruccion in instruccion.get("cuerpo", []):
-					if detener_solicitado:
-						break
+				var cuerpo_if: Array = instruccion.get("cuerpo", [])
+				for sub in cuerpo_if:
 					if int(instruccion.get("loop_iteration", 0)) > 0:
-						sub_instruccion["loop_iteration"] = instruccion["loop_iteration"]
-					var res_sub: Dictionary = await _ejecutar_instruccion_simple(
-						sub_instruccion,
-						ejecutar_comando,
-						resultado,
-						variables_env
-					)
-					if not res_sub.get("ok", false):
-						_finalizar(resultado)
-						return resultado
-			elif instruccion.has("cuerpo_else"):
+						sub["loop_iteration"] = instruccion["loop_iteration"]
+				var res_if_b := await _ejecutar_bloque(cuerpo_if, funciones_env, ejecutar_comando, evaluar_condicion, resultado, variables_env, profundidad)
+				if not res_if_b.get("ok", false):
+					return {"ok": false}
+				if res_if_b.get("control", "") != "":
+					linea_finalizada.emit(num_linea, cont_linea)
+					return res_if_b
+			else:
+				var ramas_elif: Array = instruccion.get("ramas_elif", [])
+				for elif_rama in ramas_elif:
+					var num_el: int = elif_rama["numero"]
+					var cont_el: String = elif_rama["contenido"]
+					linea_iniciada.emit(num_el, cont_el)
+					await _esperar_paso_si_aplica(num_el, cont_el)
+					if detener_solicitado:
+						linea_finalizada.emit(num_el, cont_el)
+						break
+					var res_el := await _evaluar_condicion_booleana(elif_rama["condition"], evaluar_condicion, variables_env, resultado)
+					if not res_el.get("ok", false):
+						_emitir_error_runtime(num_el, cont_el, res_el.get("message", "Error al evaluar elif."), resultado)
+						linea_finalizada.emit(num_el, cont_el)
+						return {"ok": false}
+					resultado["if_evaluations"] = resultado.get("if_evaluations", 0) + 1
+					if bool(res_el["val"]):
+						rama_ejecutada = true
+						resultado["if_branch_taken"] = true
+						var cuerpo_el: Array = elif_rama.get("cuerpo", [])
+						for sub in cuerpo_el:
+							if int(instruccion.get("loop_iteration", 0)) > 0:
+								sub["loop_iteration"] = instruccion["loop_iteration"]
+						var res_el_b := await _ejecutar_bloque(cuerpo_el, funciones_env, ejecutar_comando, evaluar_condicion, resultado, variables_env, profundidad)
+						linea_finalizada.emit(num_el, cont_el)
+						if not res_el_b.get("ok", false):
+							return {"ok": false}
+						if res_el_b.get("control", "") != "":
+							linea_finalizada.emit(num_linea, cont_linea)
+							return res_el_b
+						break
+					linea_finalizada.emit(num_el, cont_el)
+
+			if not rama_ejecutada and instruccion.has("cuerpo_else") and not detener_solicitado:
 				resultado["else_branch_taken"] = true
 				if instruccion.has("else_numero"):
 					linea_iniciada.emit(instruccion["else_numero"], instruccion.get("else_contenido", "else:"))
 					await _esperar_paso_si_aplica(instruccion["else_numero"], instruccion.get("else_contenido", "else:"))
 					linea_finalizada.emit(instruccion["else_numero"], instruccion.get("else_contenido", "else:"))
-				for sub_instruccion in instruccion.get("cuerpo_else", []):
-					if detener_solicitado:
-						break
+				var cuerpo_else: Array = instruccion.get("cuerpo_else", [])
+				for sub in cuerpo_else:
 					if int(instruccion.get("loop_iteration", 0)) > 0:
-						sub_instruccion["loop_iteration"] = instruccion["loop_iteration"]
-					var res_sub: Dictionary = await _ejecutar_instruccion_simple(
-						sub_instruccion,
-						ejecutar_comando,
-						resultado,
-						variables_env
-					)
-					if not res_sub.get("ok", false):
-						_finalizar(resultado)
-						return resultado
+						sub["loop_iteration"] = instruccion["loop_iteration"]
+				var res_else_b := await _ejecutar_bloque(cuerpo_else, funciones_env, ejecutar_comando, evaluar_condicion, resultado, variables_env, profundidad)
+				if not res_else_b.get("ok", false):
+					return {"ok": false}
+				if res_else_b.get("control", "") != "":
+					linea_finalizada.emit(num_linea, cont_linea)
+					return res_else_b
 
 			linea_finalizada.emit(num_linea, cont_linea)
 			if detener_solicitado:
 				break
+			continue
+
+		if tipo == "for":
+			var num_for: int = instruccion["numero"]
+			var cont_for: String = instruccion["contenido"]
+			var loop_v: String = str(instruccion.get("loop_var", ""))
+			var cuerpo_for: Array = instruccion.get("cuerpo", [])
+			var res_rango := _resolver_rango_for(instruccion, variables_env, resultado, evaluar_condicion)
+			if not res_rango.get("ok", false):
+				_emitir_error_runtime(num_for, cont_for, res_rango.get("message", "Error en bucle for."), resultado)
+				return {"ok": false}
+			var valores: Array = res_rango["valores"]
+			resultado["loop_count"] = maxi(int(resultado.get("loop_count", 0)), 1)
+
+			for it_idx in range(valores.size()):
+				if detener_solicitado:
+					break
+				if not loop_v.is_empty():
+					variables_env[loop_v] = valores[it_idx]
+				resultado["loop_iterations"] = maxi(int(resultado.get("loop_iterations", 0)), it_idx + 1)
+				linea_iniciada.emit(num_for, cont_for)
+				await _esperar_paso_si_aplica(num_for, cont_for)
+				linea_finalizada.emit(num_for, cont_for)
+
+				var cuerpo_iter: Array = []
+				for sub in cuerpo_for:
+					var copia_sub: Dictionary = sub.duplicate(true)
+					copia_sub["loop_iteration"] = it_idx + 1
+					cuerpo_iter.append(copia_sub)
+
+				var res_for_b := await _ejecutar_bloque(cuerpo_iter, funciones_env, ejecutar_comando, evaluar_condicion, resultado, variables_env, profundidad)
+				if not res_for_b.get("ok", false):
+					return {"ok": false}
+				var ctrl_f: String = res_for_b.get("control", "")
+				if ctrl_f == "break":
+					break
+				if ctrl_f == "return":
+					return res_for_b
+				if ctrl_f == "continue":
+					continue
 			continue
 
 		if tipo == "while":
@@ -437,211 +1259,54 @@ func ejecutar_codigo(
 			const MAX_WHILE_ITER: int = 50
 			var iteracion: int = 0
 			resultado["loop_count"] = maxi(int(resultado.get("loop_count", 0)), 1)
+
 			while true:
 				if detener_solicitado:
 					break
 				iteracion += 1
 				if iteracion > MAX_WHILE_ITER:
-					var err_infinito := {
-						"type": "ejecucion",
-						"line": num_linea,
-						"content": cont_linea,
-						"message": "Límite de seguridad alcanzado: el bucle while superó 50 iteraciones para prevenir un bucle infinito."
-					}
-					resultado["error_type"] = err_infinito["type"]
-					resultado["error_message"] = err_infinito["message"]
-					resultado["errors"].append(err_infinito)
-					error_detectado.emit(err_infinito)
-					_finalizar(resultado)
-					return resultado
+					_emitir_error_runtime(
+						num_linea,
+						cont_linea,
+						"Límite de seguridad alcanzado: el bucle while superó 50 iteraciones para prevenir un bucle infinito.",
+						resultado
+					)
+					return {"ok": false}
 				linea_iniciada.emit(num_linea, cont_linea)
 				await _esperar_paso_si_aplica(num_linea, cont_linea)
 				if detener_solicitado:
 					linea_finalizada.emit(num_linea, cont_linea)
 					break
-				var cumple: bool = false
-				if evaluar_condicion.is_valid():
-					cumple = await evaluar_condicion.call(condicion)
+
+				var res_w := await _evaluar_condicion_booleana(condicion, evaluar_condicion, variables_env, resultado)
+				if not res_w.get("ok", false):
+					_emitir_error_runtime(num_linea, cont_linea, res_w.get("message", "Error al evaluar while."), resultado)
+					linea_finalizada.emit(num_linea, cont_linea)
+					return {"ok": false}
+				var cumple: bool = bool(res_w["val"])
 				if invertido:
 					cumple = not cumple
 				linea_finalizada.emit(num_linea, cont_linea)
 				if not cumple:
 					break
+
 				resultado["loop_iterations"] = maxi(int(resultado.get("loop_iterations", 0)), iteracion)
-				for sub_ins in cuerpo_while:
-					if detener_solicitado:
-						break
-					var sub_tipo: String = sub_ins.get("tipo", "comando")
-					if sub_tipo == "for":
-						var num_for: int = sub_ins["numero"]
-						var cont_for: String = sub_ins["contenido"]
-						var repeticiones_for: int = int(sub_ins.get("repeticiones", 1))
-						var range_var_sub: String = str(sub_ins.get("range_var", ""))
-						if not range_var_sub.is_empty():
-							var res_range_sub := _evaluar_expresion(range_var_sub, variables_env, resultado)
-							if res_range_sub.get("ok", false):
-								repeticiones_for = int(res_range_sub["val"])
-						var cuerpo_for_sub: Array = sub_ins.get("cuerpo", [])
-						resultado["loop_count"] = maxi(int(resultado.get("loop_count", 0)), 1)
+				var cuerpo_iter_w: Array = []
+				for sub in cuerpo_while:
+					var copia_w: Dictionary = sub.duplicate(true)
+					copia_w["loop_iteration"] = iteracion
+					cuerpo_iter_w.append(copia_w)
 
-						var elementos_iteracion: Array = []
-						var loop_v: String = sub_ins.get("loop_var", "")
-						if sub_ins.get("tipo_for") == "lista":
-							if sub_ins.has("list_var") and not str(sub_ins["list_var"]).is_empty():
-								var l_var: String = str(sub_ins["list_var"])
-								if variables_env.has(l_var) and variables_env[l_var] is Array:
-									elementos_iteracion = variables_env[l_var]
-								if resultado.has("variables_used") and l_var not in resultado["variables_used"]:
-									resultado["variables_used"].append(l_var)
-							else:
-								elementos_iteracion = sub_ins.get("list_literal", [])
-							repeticiones_for = elementos_iteracion.size()
-
-						for it_for in range(repeticiones_for):
-							if detener_solicitado:
-								break
-							if sub_ins.get("tipo_for") == "lista" and it_for < elementos_iteracion.size():
-								if not loop_v.is_empty():
-									variables_env[loop_v] = elementos_iteracion[it_for]
-							resultado["loop_iterations"] = maxi(int(resultado.get("loop_iterations", 0)), it_for + 1)
-							linea_iniciada.emit(num_for, cont_for)
-							await _esperar_paso_si_aplica(num_for, cont_for)
-							linea_finalizada.emit(num_for, cont_for)
-							for cmd_for in cuerpo_for_sub:
-								if detener_solicitado:
-									break
-								if cmd_for.get("tipo", "") == "if":
-									var num_if: int = cmd_for["numero"]
-									var cont_if: String = cmd_for["contenido"]
-									linea_iniciada.emit(num_if, cont_if)
-									await _esperar_paso_si_aplica(num_if, cont_if)
-									if detener_solicitado:
-										linea_finalizada.emit(num_if, cont_if)
-										break
-									var cumple_if: bool = false
-									if evaluar_condicion.is_valid():
-										cumple_if = await evaluar_condicion.call(cmd_for["condition"])
-									if cmd_for.get("inverted", false):
-										cumple_if = not cumple_if
-									resultado["if_evaluations"] = resultado.get("if_evaluations", 0) + 1
-									if cumple_if:
-										resultado["if_branch_taken"] = true
-										for sub_cmd in cmd_for.get("cuerpo", []):
-											if detener_solicitado:
-												break
-											sub_cmd["loop_iteration"] = iteracion
-											var res_sub := await _ejecutar_instruccion_simple(
-												sub_cmd,
-												ejecutar_comando,
-												resultado,
-												variables_env
-											)
-											if not res_sub.get("ok", false):
-												_finalizar(resultado)
-												return resultado
-									linea_finalizada.emit(num_if, cont_if)
-								elif cmd_for.get("tipo", "") == "llamada_funcion":
-									var res_fn := await _ejecutar_llamada_funcion(
-										cmd_for,
-										funciones_env,
-										ejecutar_comando,
-										evaluar_condicion,
-										resultado,
-										variables_env
-									)
-									if not res_fn.get("ok", false):
-										_finalizar(resultado)
-										return resultado
-								else:
-									cmd_for["loop_iteration"] = iteracion
-									var res_for_cmd := await _ejecutar_instruccion_simple(
-										cmd_for,
-										ejecutar_comando,
-										resultado,
-										variables_env
-									)
-									if not res_for_cmd.get("ok", false):
-										_finalizar(resultado)
-										return resultado
-						continue
-
-					if sub_tipo == "if":
-						var num_if: int = sub_ins["numero"]
-						var cont_if: String = sub_ins["contenido"]
-						linea_iniciada.emit(num_if, cont_if)
-						await _esperar_paso_si_aplica(num_if, cont_if)
-						if detener_solicitado:
-							linea_finalizada.emit(num_if, cont_if)
-							break
-						var cumple_if: bool = false
-						if evaluar_condicion.is_valid():
-							cumple_if = await evaluar_condicion.call(sub_ins["condition"])
-						if sub_ins.get("inverted", false):
-							cumple_if = not cumple_if
-						resultado["if_evaluations"] = resultado.get("if_evaluations", 0) + 1
-						if cumple_if:
-							resultado["if_branch_taken"] = true
-							for cmd_if in sub_ins.get("cuerpo", []):
-								if detener_solicitado:
-									break
-								cmd_if["loop_iteration"] = iteracion
-								var res_sub: Dictionary = await _ejecutar_instruccion_simple(
-									cmd_if,
-									ejecutar_comando,
-									resultado,
-									variables_env
-								)
-								if not res_sub.get("ok", false):
-									_finalizar(resultado)
-									return resultado
-						elif sub_ins.has("cuerpo_else"):
-							resultado["else_branch_taken"] = true
-							if sub_ins.has("else_numero"):
-								linea_iniciada.emit(sub_ins["else_numero"], sub_ins.get("else_contenido", "else:"))
-								await _esperar_paso_si_aplica(sub_ins["else_numero"], sub_ins.get("else_contenido", "else:"))
-								linea_finalizada.emit(sub_ins["else_numero"], sub_ins.get("else_contenido", "else:"))
-							for cmd_else in sub_ins.get("cuerpo_else", []):
-								if detener_solicitado:
-									break
-								cmd_else["loop_iteration"] = iteracion
-								var res_sub: Dictionary = await _ejecutar_instruccion_simple(
-									cmd_else,
-									ejecutar_comando,
-									resultado,
-									variables_env
-								)
-								if not res_sub.get("ok", false):
-									_finalizar(resultado)
-									return resultado
-						linea_finalizada.emit(num_if, cont_if)
-						continue
-
-					if sub_tipo == "llamada_funcion":
-						var res_fn := await _ejecutar_llamada_funcion(
-							sub_ins,
-							funciones_env,
-							ejecutar_comando,
-							evaluar_condicion,
-							resultado,
-							variables_env
-						)
-						if not res_fn.get("ok", false):
-							_finalizar(resultado)
-							return resultado
-						continue
-
-					sub_ins["loop_iteration"] = iteracion
-					var res_while_cmd: Dictionary = await _ejecutar_instruccion_simple(
-						sub_ins,
-						ejecutar_comando,
-						resultado,
-						variables_env
-					)
-					if not res_while_cmd.get("ok", false):
-						_finalizar(resultado)
-						return resultado
-					if detener_solicitado:
-						break
+				var res_wb := await _ejecutar_bloque(cuerpo_iter_w, funciones_env, ejecutar_comando, evaluar_condicion, resultado, variables_env, profundidad)
+				if not res_wb.get("ok", false):
+					return {"ok": false}
+				var ctrl_w: String = res_wb.get("control", "")
+				if ctrl_w == "break":
+					break
+				if ctrl_w == "return":
+					return res_wb
+				if ctrl_w == "continue":
+					continue
 
 			if detener_solicitado:
 				break
@@ -655,12 +1320,9 @@ func ejecutar_codigo(
 			variables_env
 		)
 		if not res_cmd.get("ok", false):
-			_finalizar(resultado)
-			return resultado
+			return {"ok": false}
 
-	resultado["success"] = true
-	_finalizar(resultado)
-	return resultado
+	return {"ok": true}
 
 
 func _ejecutar_instruccion_simple(
@@ -728,16 +1390,15 @@ func _ejecutar_instruccion_simple(
 		var dir_objetivo: String = str(instruccion.get("dir_literal", ""))
 		var dir_v: String = str(instruccion.get("dir_var", ""))
 		if dir_objetivo.is_empty() and not dir_v.is_empty():
-			if variables_env.has(dir_v):
-				dir_objetivo = str(variables_env[dir_v]).to_lower().replace('"', '').replace("'", "")
-				if resultado.has("variables_used") and dir_v not in resultado["variables_used"]:
-					resultado["variables_used"].append(dir_v)
+			var res_dir := _evaluar_expresion(dir_v, variables_env, resultado)
+			if res_dir.get("ok", false):
+				dir_objetivo = str(res_dir["val"]).to_lower().replace('"', '').replace("'", "")
 			else:
 				var err_dir := {
 					"type": "ejecucion",
 					"line": numero_linea,
 					"content": contenido,
-					"message": "La variable de dirección '" + dir_v + "' no ha sido definida."
+					"message": res_dir.get("message", "La variable de dirección '" + dir_v + "' no ha sido definida.")
 				}
 				resultado["error_type"] = err_dir["type"]
 				resultado["error_message"] = err_dir["message"]
@@ -827,6 +1488,24 @@ func _ejecutar_instruccion_simple(
 	return resultado_comando
 
 func _analizar_asignacion(contenido: String, numero_linea: int) -> Dictionary:
+	# 1. Asignación compuesta: +=, -=, *=, //=, %=
+	for op_comp in ["//=", "+=", "-=", "*=", "%="]:
+		var pos_comp := contenido.find(op_comp)
+		if pos_comp != -1:
+			var var_c := contenido.substr(0, pos_comp).strip_edges()
+			var expr_c := contenido.substr(pos_comp + op_comp.length()).strip_edges()
+			if not _es_identificador_valido(var_c):
+				return _error_de_linea(numero_linea, contenido, "'" + var_c + "' no es un nombre de variable válido.")
+			if not _es_expresion_valida(expr_c):
+				return _error_de_linea(numero_linea, contenido, "Expresión inválida en asignación compuesta '" + expr_c + "'.")
+			return {
+				"ok": true,
+				"tipo": "asignacion_compuesta",
+				"var_name": var_c,
+				"op": op_comp,
+				"var_expr": expr_c
+			}
+
 	if not ("=" in contenido):
 		return {"ok": false}
 	if "==" in contenido or ">=" in contenido or "<=" in contenido or "!=" in contenido:
@@ -836,6 +1515,21 @@ func _analizar_asignacion(contenido: String, numero_linea: int) -> Dictionary:
 		return {"ok": false}
 	var nombre_var := partes[0].strip_edges()
 	var expr_val := partes[1].strip_edges()
+
+	# 2. Asignación por índice: lista[i] = expr
+	var idx_info := _extraer_acceso_indice(nombre_var)
+	if idx_info["ok"]:
+		if not _es_expresion_valida(idx_info["idx_expr"]):
+			return _error_de_linea(numero_linea, contenido, "Índice inválido en asignación de lista.")
+		if not _es_expresion_valida(expr_val):
+			return _error_de_linea(numero_linea, contenido, "Valor inválido en asignación de lista.")
+		return {
+			"ok": true,
+			"tipo": "asignacion_indice",
+			"var_name": idx_info["nombre"],
+			"idx_expr": idx_info["idx_expr"],
+			"var_expr": expr_val
+		}
 
 	if not _es_identificador_valido(nombre_var):
 		if nombre_var in PALABRAS_RESERVADAS:
@@ -873,6 +1567,29 @@ func _analizar_asignacion(contenido: String, numero_linea: int) -> Dictionary:
 		"var_name": nombre_var,
 		"var_expr": expr_val
 	}
+
+
+func _analizar_metodo_lista(contenido: String, numero_linea: int) -> Dictionary:
+	var regex := RegEx.new()
+	if regex.compile("^([A-Za-z_][A-Za-z0-9_]*)\\.(append|pop)\\((.*)\\)$") != OK:
+		return {"es_metodo": false}
+	var m := regex.search(contenido)
+	if m == null:
+		return {"es_metodo": false}
+	var nombre_var := m.get_string(1).strip_edges()
+	var metodo := m.get_string(2).strip_edges()
+	var arg := m.get_string(3).strip_edges()
+	if nombre_var == "spid" or not _es_identificador_valido(nombre_var):
+		return {"es_metodo": false}
+	if metodo == "append":
+		if arg.is_empty() or not _es_expresion_valida(arg):
+			return {"es_metodo": true, "ok": false, "error": _error_de_linea(numero_linea, contenido, "append() requiere una expresión válida.")}
+		return {"es_metodo": true, "ok": true, "tipo": "metodo_lista", "var_name": nombre_var, "metodo": "append", "arg_expr": arg}
+	if metodo == "pop":
+		if not arg.is_empty() and not _es_expresion_valida(arg):
+			return {"es_metodo": true, "ok": false, "error": _error_de_linea(numero_linea, contenido, "El índice de pop() debe ser una expresión válida.")}
+		return {"es_metodo": true, "ok": true, "tipo": "metodo_lista", "var_name": nombre_var, "metodo": "pop", "arg_expr": arg}
+	return {"es_metodo": false}
 
 func analizar_linea(contenido: String, numero_linea: int) -> Dictionary:
 	if not contenido.begins_with("spid."):
@@ -941,30 +1658,33 @@ func analizar_linea(contenido: String, numero_linea: int) -> Dictionary:
 				contenido,
 				"spid.mover() requiere especificar la dirección (ej: spid.mover('norte') o spid.mover(direccion))."
 			)
-		var partes_mover := argumento.split(",", false, 1)
+		var partes_mover := _dividir_por_comas_nivel_cero(argumento)
 		var dir_arg := partes_mover[0].strip_edges()
 		var pasos_mover := 1
+		var step_var_mover := ""
 		if partes_mover.size() > 1:
 			var p_arg := partes_mover[1].strip_edges()
 			if p_arg.is_valid_int():
 				pasos_mover = int(p_arg)
+			elif _es_expresion_valida(p_arg):
+				step_var_mover = p_arg
 		var dir_literal := ""
 		var dir_var := ""
 		if (dir_arg.begins_with('"') and dir_arg.ends_with('"')) or (dir_arg.begins_with("'") and dir_arg.ends_with("'")):
 			dir_literal = dir_arg.substr(1, dir_arg.length() - 2).to_lower()
-		elif _es_identificador_valido(dir_arg):
+		elif _es_identificador_valido(dir_arg) or _es_expresion_valida(dir_arg):
 			dir_var = dir_arg
 		else:
 			return _error_de_linea(
 				numero_linea,
 				contenido,
-				"El parámetro de dirección en spid.mover() debe ser un texto entre comillas o una variable válida."
+				"El parámetro de dirección en spid.mover() debe ser un texto entre comillas o una variable/expresión válida."
 			)
 		return {
 			"ok": true,
 			"command": "mover",
 			"steps": pasos_mover,
-			"step_var": "",
+			"step_var": step_var_mover,
 			"dir_literal": dir_literal,
 			"dir_var": dir_var
 		}
@@ -1218,58 +1938,10 @@ func _ejecutar_llamada_funcion(
 				backup_params[p_name] = variables_env[p_name]
 			variables_env[p_name] = res_arg["val"]
 
-	var ok_status := true
-	for sub_ins in cuerpo:
-		if detener_solicitado:
-			break
-		var stype: String = sub_ins.get("tipo", "comando")
-		if stype == "llamada_funcion":
-			var res_fn := await _ejecutar_llamada_funcion(
-				sub_ins, funciones_env, ejecutar_comando, evaluar_condicion, resultado, variables_env, profundidad + 1
-			)
-			if not res_fn.get("ok", false):
-				ok_status = false
-				break
-		elif stype == "if":
-			var num_if: int = sub_ins["numero"]
-			var cont_if: String = sub_ins["contenido"]
-			linea_iniciada.emit(num_if, cont_if)
-			await _esperar_paso_si_aplica(num_if, cont_if)
-			if detener_solicitado:
-				linea_finalizada.emit(num_if, cont_if)
-				break
-			var cumple: bool = false
-			if evaluar_condicion.is_valid():
-				cumple = await evaluar_condicion.call(sub_ins["condition"])
-			if sub_ins.get("inverted", false):
-				cumple = not cumple
-			resultado["if_evaluations"] = resultado.get("if_evaluations", 0) + 1
-			if cumple:
-				resultado["if_branch_taken"] = true
-				for cmd_if in sub_ins.get("cuerpo", []):
-					if detener_solicitado:
-						break
-					var res_sub := await _ejecutar_instruccion_simple(cmd_if, ejecutar_comando, resultado, variables_env)
-					if not res_sub.get("ok", false):
-						ok_status = false
-						break
-			elif sub_ins.has("cuerpo_else"):
-				resultado["else_branch_taken"] = true
-				for cmd_else in sub_ins.get("cuerpo_else", []):
-					if detener_solicitado:
-						break
-					var res_sub := await _ejecutar_instruccion_simple(cmd_else, ejecutar_comando, resultado, variables_env)
-					if not res_sub.get("ok", false):
-						ok_status = false
-						break
-			linea_finalizada.emit(num_if, cont_if)
-			if not ok_status:
-				break
-		elif stype == "comando":
-			var res_cmd := await _ejecutar_instruccion_simple(sub_ins, ejecutar_comando, resultado, variables_env)
-			if not res_cmd.get("ok", false):
-				ok_status = false
-				break
+	var res_bloque := await _ejecutar_bloque(
+		cuerpo, funciones_env, ejecutar_comando, evaluar_condicion, resultado, variables_env, profundidad + 1
+	)
+	var ok_status: bool = res_bloque.get("ok", false)
 
 	for p_name in params:
 		if backup_params.has(p_name):
@@ -1292,12 +1964,50 @@ func _contar_espacios_sangria(linea: String) -> int:
 			break
 	return espacios
 
+func _bloque_contiene_control_flujo(cuerpo: Array) -> bool:
+	for ins in cuerpo:
+		var t: String = ins.get("tipo", "")
+		if t in ["break", "continue", "return"]:
+			return true
+		if ins.has("cuerpo") and _bloque_contiene_control_flujo(ins["cuerpo"]):
+			return true
+		if ins.has("cuerpo_else") and _bloque_contiene_control_flujo(ins["cuerpo_else"]):
+			return true
+		if ins.has("ramas_elif"):
+			for el in ins["ramas_elif"]:
+				if _bloque_contiene_control_flujo(el.get("cuerpo", [])):
+					return true
+	return false
+
+
 func compilar_programa(codigo: String) -> Dictionary:
-	var instrucciones: Array = []
 	var lineas := codigo.split("\n")
-	var indice := 0
 	var variables_compile_env: Dictionary = {}
 	var funciones_compile_env: Dictionary = {}
+	var res := _compilar_bloque(
+		lineas, 0, -1, variables_compile_env, funciones_compile_env, true, false, false
+	)
+	if not res.get("ok", false):
+		return res
+	return {
+		"ok": true,
+		"instrucciones": res["instrucciones"]
+	}
+
+
+func _compilar_bloque(
+	lineas: Array,
+	indice_inicio: int,
+	sangria_padre: int,
+	variables_compile_env: Dictionary,
+	funciones_compile_env: Dictionary,
+	es_nivel_raiz: bool,
+	en_bucle: bool,
+	en_funcion: bool
+) -> Dictionary:
+	var instrucciones: Array = []
+	var indice := indice_inicio
+	var sangria_bloque := -1
 
 	while indice < lineas.size():
 		var linea_original: String = lineas[indice]
@@ -1308,7 +2018,42 @@ func compilar_programa(codigo: String) -> Dictionary:
 			indice += 1
 			continue
 
+		var sangria_actual := _contar_espacios_sangria(linea_original)
+		if sangria_padre >= 0:
+			if sangria_actual <= sangria_padre:
+				break
+			if sangria_bloque == -1:
+				sangria_bloque = sangria_actual
+			elif sangria_actual < sangria_bloque:
+				break
+
 		var contenido_lower := contenido.to_lower()
+
+		if contenido_lower == "break":
+			if not en_bucle:
+				return _error_de_linea(numero_linea, contenido, "'break' solo puede usarse dentro de un bucle for o while.")
+			instrucciones.append({"tipo": "break", "numero": numero_linea, "contenido": contenido, "loop_iteration": 0})
+			indice += 1
+			continue
+
+		if contenido_lower == "continue":
+			if not en_bucle:
+				return _error_de_linea(numero_linea, contenido, "'continue' solo puede usarse dentro de un bucle for o while.")
+			instrucciones.append({"tipo": "continue", "numero": numero_linea, "contenido": contenido, "loop_iteration": 0})
+			indice += 1
+			continue
+
+		if contenido_lower == "return" or contenido_lower.begins_with("return "):
+			if not en_funcion:
+				return _error_de_linea(numero_linea, contenido, "'return' solo puede usarse dentro de una función def.")
+			var ret_expr := ""
+			if contenido.length() > 6:
+				ret_expr = contenido.substr(6).strip_edges()
+				if not ret_expr.is_empty() and not _es_expresion_valida(ret_expr):
+					return _error_de_linea(numero_linea, contenido, "Expresión inválida en return: '" + ret_expr + "'.")
+			instrucciones.append({"tipo": "return", "numero": numero_linea, "contenido": contenido, "return_expr": ret_expr, "loop_iteration": 0})
+			indice += 1
+			continue
 
 		if contenido_lower.begins_with("def "):
 			var resultado_def: Dictionary = _analizar_def(contenido, numero_linea)
@@ -1323,95 +2068,18 @@ func compilar_programa(codigo: String) -> Dictionary:
 					"No puedes usar '" + func_name + "' como nombre de función porque es una palabra reservada."
 				)
 
-			var sangria_def := _contar_espacios_sangria(linea_original)
-			var cuerpo_func: Array = []
-			var sangria_cuerpo_func := -1
-			indice += 1
+			var def_params: Array = resultado_def.get("params", [])
+			var env_fn := variables_compile_env.duplicate()
+			for p in def_params:
+				env_fn[p] = 1
+			var res_fn_bloque := _compilar_bloque(
+				lineas, indice + 1, sangria_actual, env_fn, funciones_compile_env, false, false, true
+			)
+			if not res_fn_bloque.get("ok", false):
+				return res_fn_bloque
 
-			while indice < lineas.size():
-				var linea_cuerpo: String = lineas[indice]
-				if linea_cuerpo.strip_edges().is_empty() or linea_cuerpo.strip_edges().begins_with("#"):
-					indice += 1
-					continue
-
-				var sangria_cuerpo := _contar_espacios_sangria(linea_cuerpo)
-				if sangria_cuerpo <= sangria_def:
-					break
-
-				if sangria_cuerpo_func == -1:
-					sangria_cuerpo_func = sangria_cuerpo
-				elif sangria_cuerpo < sangria_cuerpo_func:
-					break
-
-				var cont_cuerpo := linea_cuerpo.strip_edges()
-				var cont_cuerpo_lower := cont_cuerpo.to_lower()
-
-				if cont_cuerpo_lower.begins_with("if "):
-					var num_linea_if := indice + 1
-					var res_if_anidado := _analizar_if(cont_cuerpo, num_linea_if)
-					if not res_if_anidado["ok"]:
-						return res_if_anidado
-
-					var sangria_if := sangria_cuerpo
-					var cuerpo_if_anidado: Array = []
-					indice += 1
-
-					while indice < lineas.size():
-						var linea_sub := lineas[indice]
-						if linea_sub.strip_edges().is_empty() or linea_sub.strip_edges().begins_with("#"):
-							indice += 1
-							continue
-						var sangria_sub := _contar_espacios_sangria(linea_sub)
-						if sangria_sub <= sangria_if:
-							break
-
-						var cont_sub := linea_sub.strip_edges()
-						var llamada_sub := _analizar_llamada_funcion(cont_sub, funciones_compile_env, indice + 1)
-						if llamada_sub.get("es_llamada", false):
-							if not llamada_sub["ok"]:
-								return llamada_sub
-							cuerpo_if_anidado.append(llamada_sub)
-							indice += 1
-							continue
-
-						var analisis_sub := analizar_linea(cont_sub, indice + 1)
-						if not analisis_sub["ok"]:
-							return analisis_sub
-
-						cuerpo_if_anidado.append(_crear_instruccion_comando(indice + 1, cont_sub, analisis_sub))
-						indice += 1
-
-					if cuerpo_if_anidado.is_empty():
-						return _error_de_linea(
-							num_linea_if,
-							cont_cuerpo,
-							"El condicional if necesita al menos una instrucción con sangría."
-						)
-
-					cuerpo_func.append({
-						"tipo": "if",
-						"numero": num_linea_if,
-						"contenido": cont_cuerpo,
-						"condition": res_if_anidado["condition"],
-						"inverted": res_if_anidado["inverted"],
-						"cuerpo": cuerpo_if_anidado
-					})
-					continue
-
-				var llamada_fn := _analizar_llamada_funcion(cont_cuerpo, funciones_compile_env, indice + 1)
-				if llamada_fn.get("es_llamada", false):
-					if not llamada_fn["ok"]:
-						return llamada_fn
-					cuerpo_func.append(llamada_fn)
-					indice += 1
-					continue
-
-				var analisis_cmd := analizar_linea(cont_cuerpo, indice + 1)
-				if not analisis_cmd["ok"]:
-					return analisis_cmd
-
-				cuerpo_func.append(_crear_instruccion_comando(indice + 1, cont_cuerpo, analisis_cmd))
-				indice += 1
+			var cuerpo_func: Array = res_fn_bloque["instrucciones"]
+			indice = int(res_fn_bloque["siguiente_indice"])
 
 			if cuerpo_func.is_empty():
 				return _error_de_linea(
@@ -1420,7 +2088,6 @@ func compilar_programa(codigo: String) -> Dictionary:
 					"La función 'def " + func_name + "()' necesita al menos una instrucción con sangría."
 				)
 
-			var def_params: Array = resultado_def.get("params", [])
 			funciones_compile_env[func_name] = {
 				"params": def_params,
 				"cuerpo": cuerpo_func
@@ -1436,23 +2103,31 @@ func compilar_programa(codigo: String) -> Dictionary:
 			})
 			continue
 
+		var res_met := _analizar_metodo_lista(contenido, numero_linea)
+		if res_met.get("es_metodo", false):
+			if not res_met.get("ok", false):
+				return res_met["error"]
+			res_met["numero"] = numero_linea
+			res_met["contenido"] = contenido
+			res_met["loop_iteration"] = 0
+			instrucciones.append(res_met)
+			indice += 1
+			continue
+
 		var res_asig := _analizar_asignacion(contenido, numero_linea)
-		if res_asig.get("tipo", "") == "asignacion":
+		if res_asig.get("tipo", "") in ["asignacion", "asignacion_compuesta", "asignacion_indice"]:
 			if not res_asig["ok"]:
 				return res_asig
-			var vname: String = res_asig["var_name"]
-			var vexpr: String = res_asig["var_expr"]
-			var res_compile_expr := _evaluar_expresion(vexpr, variables_compile_env, {})
-			if res_compile_expr.get("ok", false):
-				variables_compile_env[vname] = res_compile_expr["val"]
-			instrucciones.append({
-				"tipo": "asignacion",
-				"numero": numero_linea,
-				"contenido": contenido,
-				"var_name": vname,
-				"var_expr": vexpr,
-				"loop_iteration": 0
-			})
+			if res_asig["tipo"] == "asignacion":
+				var vname: String = res_asig["var_name"]
+				var vexpr: String = res_asig["var_expr"]
+				var res_compile_expr := _evaluar_expresion(vexpr, variables_compile_env, {})
+				if res_compile_expr.get("ok", false):
+					variables_compile_env[vname] = res_compile_expr["val"]
+			res_asig["numero"] = numero_linea
+			res_asig["contenido"] = contenido
+			res_asig["loop_iteration"] = 0
+			instrucciones.append(res_asig)
 			indice += 1
 			continue
 
@@ -1478,33 +2153,14 @@ func compilar_programa(codigo: String) -> Dictionary:
 			if not resultado_if["ok"]:
 				return resultado_if
 
-			var sangria_base := _contar_espacios_sangria(linea_original)
-			var cuerpo_if: Array = []
-			var sangria_cuerpo_if_top := -1
-			indice += 1
+			var res_if_b := _compilar_bloque(
+				lineas, indice + 1, sangria_actual, variables_compile_env, funciones_compile_env, false, en_bucle, en_funcion
+			)
+			if not res_if_b.get("ok", false):
+				return res_if_b
 
-			while indice < lineas.size():
-				var linea_cuerpo: String = lineas[indice]
-				if linea_cuerpo.strip_edges().is_empty() or linea_cuerpo.strip_edges().begins_with("#"):
-					indice += 1
-					continue
-
-				var sangria_cuerpo := _contar_espacios_sangria(linea_cuerpo)
-				if sangria_cuerpo <= sangria_base:
-					break
-
-				if sangria_cuerpo_if_top == -1:
-					sangria_cuerpo_if_top = sangria_cuerpo
-				elif sangria_cuerpo < sangria_cuerpo_if_top:
-					break
-
-				var contenido_cuerpo := linea_cuerpo.strip_edges()
-				var analisis_if: Dictionary = analizar_linea(contenido_cuerpo, indice + 1)
-				if not analisis_if["ok"]:
-					return analisis_if
-
-				cuerpo_if.append(_crear_instruccion_comando(indice + 1, contenido_cuerpo, analisis_if))
-				indice += 1
+			var cuerpo_if: Array = res_if_b["instrucciones"]
+			indice = int(res_if_b["siguiente_indice"])
 
 			if cuerpo_if.is_empty():
 				return _error_de_linea(
@@ -1513,71 +2169,68 @@ func compilar_programa(codigo: String) -> Dictionary:
 					"El condicional if necesita al menos una instrucción con sangría."
 				)
 
+			var ramas_elif: Array = []
 			var cuerpo_else: Array = []
 			var else_numero: int = 0
 			var else_contenido: String = ""
 
-			var idx_la := indice
-			while idx_la < lineas.size():
-				var l_la := lineas[idx_la]
-				if l_la.strip_edges().is_empty() or l_la.strip_edges().begins_with("#"):
-					idx_la += 1
+			while indice < lineas.size():
+				var idx_la := indice
+				while idx_la < lineas.size():
+					var l_la: String = lineas[idx_la]
+					if l_la.strip_edges().is_empty() or l_la.strip_edges().begins_with("#"):
+						idx_la += 1
+						continue
+					break
+				if idx_la >= lineas.size():
+					break
+
+				var linea_next: String = lineas[idx_la]
+				var sangria_next := _contar_espacios_sangria(linea_next)
+				var cont_next: String = linea_next.strip_edges()
+				var cont_next_lower: String = cont_next.to_lower()
+
+				if cont_next_lower.begins_with("elif ") or cont_next_lower == "elif:":
+					if sangria_next != sangria_actual:
+						return _error_de_linea(idx_la + 1, cont_next, "La sangría de 'elif' debe coincidir con el 'if' correspondiente.")
+					var res_elif := _analizar_elif(cont_next, idx_la + 1)
+					if not res_elif["ok"]:
+						return res_elif
+					var res_el_b := _compilar_bloque(
+						lineas, idx_la + 1, sangria_actual, variables_compile_env, funciones_compile_env, false, en_bucle, en_funcion
+					)
+					if not res_el_b.get("ok", false):
+						return res_el_b
+					var cuerpo_el: Array = res_el_b["instrucciones"]
+					if cuerpo_el.is_empty():
+						return _error_de_linea(idx_la + 1, cont_next, "El bloque elif necesita al menos una instrucción con sangría.")
+					ramas_elif.append({
+						"numero": idx_la + 1,
+						"contenido": cont_next,
+						"condition": res_elif["condition"],
+						"cuerpo": cuerpo_el
+					})
+					indice = int(res_el_b["siguiente_indice"])
 					continue
-				break
 
-			if idx_la < lineas.size():
-				var linea_p_else := lineas[idx_la]
-				var sangria_p_else := _contar_espacios_sangria(linea_p_else)
-				var cont_p_else := linea_p_else.strip_edges()
-
-				if cont_p_else.to_lower().begins_with("else"):
-					if sangria_p_else != sangria_base:
-						return _error_de_linea(
-							idx_la + 1,
-							cont_p_else,
-							"La sangría de 'else:' debe coincidir con el 'if' correspondiente."
-						)
-					if cont_p_else.to_lower() != "else:":
-						return _error_de_linea(
-							idx_la + 1,
-							cont_p_else,
-							"Sintaxis incorrecta. Usa 'else:' con dos puntos al final."
-						)
-
+				if cont_next_lower.begins_with("else"):
+					if sangria_next != sangria_actual:
+						return _error_de_linea(idx_la + 1, cont_next, "La sangría de 'else:' debe coincidir con el 'if' correspondiente.")
+					if cont_next_lower != "else:":
+						return _error_de_linea(idx_la + 1, cont_next, "Sintaxis incorrecta. Usa 'else:' con dos puntos al final.")
 					else_numero = idx_la + 1
-					else_contenido = cont_p_else
-					indice = idx_la + 1
-					var sangria_cuerpo_else_top := -1
-
-					while indice < lineas.size():
-						var linea_c_else: String = lineas[indice]
-						if linea_c_else.strip_edges().is_empty() or linea_c_else.strip_edges().begins_with("#"):
-							indice += 1
-							continue
-
-						var sangria_c_else := _contar_espacios_sangria(linea_c_else)
-						if sangria_c_else <= sangria_base:
-							break
-
-						if sangria_cuerpo_else_top == -1:
-							sangria_cuerpo_else_top = sangria_c_else
-						elif sangria_c_else < sangria_cuerpo_else_top:
-							break
-
-						var cont_c_else := linea_c_else.strip_edges()
-						var analisis_else: Dictionary = analizar_linea(cont_c_else, indice + 1)
-						if not analisis_else["ok"]:
-							return analisis_else
-
-						cuerpo_else.append(_crear_instruccion_comando(indice + 1, cont_c_else, analisis_else))
-						indice += 1
-
+					else_contenido = cont_next
+					var res_else_b := _compilar_bloque(
+						lineas, idx_la + 1, sangria_actual, variables_compile_env, funciones_compile_env, false, en_bucle, en_funcion
+					)
+					if not res_else_b.get("ok", false):
+						return res_else_b
+					cuerpo_else = res_else_b["instrucciones"]
+					indice = int(res_else_b["siguiente_indice"])
 					if cuerpo_else.is_empty():
-						return _error_de_linea(
-							else_numero,
-							else_contenido,
-							"El bloque else necesita al menos una instrucción con sangría."
-						)
+						return _error_de_linea(else_numero, else_contenido, "El bloque else necesita al menos una instrucción con sangría.")
+					break
+				break
 
 			var ins_if: Dictionary = {
 				"tipo": "if",
@@ -1588,6 +2241,8 @@ func compilar_programa(codigo: String) -> Dictionary:
 				"cuerpo": cuerpo_if,
 				"loop_iteration": 0
 			}
+			if not ramas_elif.is_empty():
+				ins_if["ramas_elif"] = ramas_elif
 			if not cuerpo_else.is_empty():
 				ins_if["cuerpo_else"] = cuerpo_else
 				ins_if["else_numero"] = else_numero
@@ -1596,168 +2251,91 @@ func compilar_programa(codigo: String) -> Dictionary:
 			instrucciones.append(ins_if)
 			continue
 
+		if contenido_lower.begins_with("elif ") or contenido_lower == "elif:":
+			return _error_de_linea(numero_linea, contenido, "La instrucción 'elif' no tiene un 'if' previo correspondiente.")
+
 		if contenido_lower.begins_with("else"):
-			return _error_de_linea(
-				numero_linea,
-				contenido,
-				"La instrucción 'else:' no tiene un 'if' previo correspondiente."
-			)
+			return _error_de_linea(numero_linea, contenido, "La instrucción 'else:' no tiene un 'if' previo correspondiente.")
 
 		if contenido_lower.begins_with("for "):
-			var resultado_for: Dictionary = _analizar_for(
-				contenido,
-				numero_linea
-			)
-
+			var resultado_for: Dictionary = _analizar_for(contenido, numero_linea)
 			if not resultado_for["ok"]:
 				return resultado_for
 
 			var range_var: String = str(resultado_for.get("range_var", ""))
 			var repeticiones: int = int(resultado_for.get("repeticiones", 0))
+			var loop_v: String = str(resultado_for.get("loop_var", ""))
 
 			if resultado_for.get("tipo_for") == "lista":
 				if resultado_for.has("list_var"):
 					var l_var: String = resultado_for["list_var"]
 					if not variables_compile_env.has(l_var):
-						return _error_de_linea(
-							numero_linea,
-							contenido,
-							"La lista '" + l_var + "' no ha sido definida antes de su uso."
-						)
-			elif not range_var.is_empty():
+						return _error_de_linea(numero_linea, contenido, "La lista '" + l_var + "' no ha sido definida antes de su uso.")
+			elif resultado_for.get("tipo_for") == "range" and not range_var.is_empty():
 				var res_range := _evaluar_expresion(range_var, variables_compile_env, {})
 				if res_range.get("ok", false):
 					repeticiones = int(res_range["val"])
 				else:
-					return _error_de_linea(
-						numero_linea,
-						contenido,
-						"La variable '" + range_var + "' no ha sido definida antes de su uso en range()."
-					)
+					return _error_de_linea(numero_linea, contenido, "La variable '" + range_var + "' no ha sido definida antes de su uso en range().")
 				var validacion := _validar_repeticiones_for(repeticiones, contenido, numero_linea)
 				if not validacion["ok"]:
 					return validacion
 
-			var sangria_for := _contar_espacios_sangria(linea_original)
-			var cuerpo_for: Array = []
-			indice += 1
+			var env_for := variables_compile_env.duplicate()
+			if not loop_v.is_empty():
+				env_for[loop_v] = 0
+			var res_for_b := _compilar_bloque(
+				lineas, indice + 1, sangria_actual, env_for, funciones_compile_env, false, true, en_funcion
+			)
+			if not res_for_b.get("ok", false):
+				return res_for_b
 
-			while indice < lineas.size():
-				var linea_cuerpo: String = lineas[indice]
-
-				if linea_cuerpo.strip_edges().is_empty() or linea_cuerpo.strip_edges().begins_with("#"):
-					indice += 1
-					continue
-
-				var sangria_cuerpo := _contar_espacios_sangria(linea_cuerpo)
-				if sangria_cuerpo <= sangria_for:
-					break
-
-				var contenido_cuerpo := linea_cuerpo.strip_edges()
-				var cont_cuerpo_lower := contenido_cuerpo.to_lower()
-
-				if cont_cuerpo_lower.begins_with("if "):
-					var num_linea_if := indice + 1
-					var res_if_anidado := _analizar_if(contenido_cuerpo, num_linea_if)
-					if not res_if_anidado["ok"]:
-						return res_if_anidado
-
-					var sangria_if := sangria_cuerpo
-					var cuerpo_if_anidado: Array = []
-					var sangria_cuerpo_if_for := -1
-					indice += 1
-
-					while indice < lineas.size():
-						var linea_sub := lineas[indice]
-						if linea_sub.strip_edges().is_empty() or linea_sub.strip_edges().begins_with("#"):
-							indice += 1
-							continue
-
-						var sangria_sub := _contar_espacios_sangria(linea_sub)
-						if sangria_sub <= sangria_if:
-							break
-
-						if sangria_cuerpo_if_for == -1:
-							sangria_cuerpo_if_for = sangria_sub
-						elif sangria_sub < sangria_cuerpo_if_for:
-							break
-
-						var cont_sub := linea_sub.strip_edges()
-						var analisis_sub := analizar_linea(cont_sub, indice + 1)
-						if not analisis_sub["ok"]:
-							return analisis_sub
-
-						cuerpo_if_anidado.append(_crear_instruccion_comando(indice + 1, cont_sub, analisis_sub))
-						indice += 1
-
-					if cuerpo_if_anidado.is_empty():
-						return _error_de_linea(
-							num_linea_if,
-							contenido_cuerpo,
-							"El condicional if necesita al menos una instrucción con sangría."
-						)
-
-					cuerpo_for.append({
-						"tipo": "if",
-						"numero": num_linea_if,
-						"contenido": contenido_cuerpo,
-						"condition": res_if_anidado["condition"],
-						"inverted": res_if_anidado["inverted"],
-						"cuerpo": cuerpo_if_anidado
-					})
-					continue
-
-				var llamada_for := _analizar_llamada_funcion(contenido_cuerpo, funciones_compile_env, indice + 1)
-				if llamada_for.get("es_llamada", false):
-					if not llamada_for["ok"]:
-						return llamada_for
-					cuerpo_for.append(llamada_for)
-					indice += 1
-					continue
-
-				var analisis_for: Dictionary = analizar_linea(
-					contenido_cuerpo,
-					indice + 1
-				)
-
-				if not analisis_for["ok"]:
-					return analisis_for
-
-				cuerpo_for.append(_crear_instruccion_comando(indice + 1, contenido_cuerpo, analisis_for))
-				indice += 1
+			var cuerpo_for: Array = res_for_b["instrucciones"]
+			indice = int(res_for_b["siguiente_indice"])
 
 			if cuerpo_for.is_empty():
-				return _error_de_linea(
-					numero_linea,
-					contenido,
-					"El bucle necesita al menos una instrucción con sangría."
-				)
+				return _error_de_linea(numero_linea, contenido, "El bucle necesita al menos una instrucción con sangría.")
 
-			if resultado_for.get("tipo_for") == "lista":
-				var loop_v: String = resultado_for.get("loop_var", "")
-				var lista_elem: Array = []
-				if resultado_for.has("list_var"):
-					var lv: String = resultado_for["list_var"]
-					if variables_compile_env.has(lv) and variables_compile_env[lv] is Array:
-						lista_elem = variables_compile_env[lv]
+			var puede_expandir_raiz: bool = (
+				es_nivel_raiz
+				and str(resultado_for.get("tipo_for", "")) in ["range", "lista"]
+				and not _bloque_contiene_control_flujo(cuerpo_for)
+			)
+
+			if puede_expandir_raiz:
+				if resultado_for.get("tipo_for") == "lista":
+					var lista_elem: Array = []
+					if resultado_for.has("list_var"):
+						var lv: String = resultado_for["list_var"]
+						if variables_compile_env.has(lv) and variables_compile_env[lv] is Array:
+							lista_elem = variables_compile_env[lv]
+					else:
+						lista_elem = resultado_for.get("list_literal", [])
+					for it_idx in range(lista_elem.size()):
+						var item_val = lista_elem[it_idx]
+						for ins in cuerpo_for:
+							var copia: Dictionary = ins.duplicate(true)
+							copia["loop_iteration"] = it_idx + 1
+							copia["loop_var"] = loop_v
+							copia["loop_val"] = item_val
+							instrucciones.append(copia)
 				else:
-					lista_elem = resultado_for.get("list_literal", [])
-
-				for it_idx in range(lista_elem.size()):
-					var item_val = lista_elem[it_idx]
-					for instruccion in cuerpo_for:
-						var copia: Dictionary = instruccion.duplicate(true)
-						copia["loop_iteration"] = it_idx + 1
-						copia["loop_var"] = loop_v
-						copia["loop_val"] = item_val
-						instrucciones.append(copia)
+					for iteracion in range(repeticiones):
+						for ins in cuerpo_for:
+							var copia: Dictionary = ins.duplicate(true)
+							copia["loop_iteration"] = iteracion + 1
+							if not loop_v.is_empty():
+								copia["loop_var"] = loop_v
+								copia["loop_val"] = iteracion
+							instrucciones.append(copia)
 			else:
-				for iteracion in range(repeticiones):
-					for instruccion in cuerpo_for:
-						var copia: Dictionary = instruccion.duplicate(true)
-						copia["loop_iteration"] = iteracion + 1
-						instrucciones.append(copia)
-
+				var ins_for: Dictionary = resultado_for.duplicate(true)
+				ins_for["tipo"] = "for"
+				ins_for["numero"] = numero_linea
+				ins_for["contenido"] = contenido
+				ins_for["cuerpo"] = cuerpo_for
+				ins_for["loop_iteration"] = 0
+				instrucciones.append(ins_for)
 			continue
 
 		if contenido_lower.begins_with("while "):
@@ -1765,296 +2343,17 @@ func compilar_programa(codigo: String) -> Dictionary:
 			if not resultado_while["ok"]:
 				return resultado_while
 
-			var sangria_while := _contar_espacios_sangria(linea_original)
-			var cuerpo_while: Array = []
-			indice += 1
+			var res_w_b := _compilar_bloque(
+				lineas, indice + 1, sangria_actual, variables_compile_env, funciones_compile_env, false, true, en_funcion
+			)
+			if not res_w_b.get("ok", false):
+				return res_w_b
 
-			while indice < lineas.size():
-				var linea_cuerpo: String = lineas[indice]
-				if linea_cuerpo.strip_edges().is_empty() or linea_cuerpo.strip_edges().begins_with("#"):
-					indice += 1
-					continue
-
-				var sangria_cuerpo := _contar_espacios_sangria(linea_cuerpo)
-				if sangria_cuerpo <= sangria_while:
-					break
-
-				var contenido_cuerpo := linea_cuerpo.strip_edges()
-				var cont_cuerpo_lower := contenido_cuerpo.to_lower()
-
-				if cont_cuerpo_lower.begins_with("if "):
-					var num_linea_if := indice + 1
-					var res_if_anidado := _analizar_if(contenido_cuerpo, num_linea_if)
-					if not res_if_anidado["ok"]:
-						return res_if_anidado
-
-					var sangria_if := sangria_cuerpo
-					var cuerpo_if_anidado: Array = []
-					var sangria_cuerpo_if := -1
-					indice += 1
-
-					while indice < lineas.size():
-						var linea_sub := lineas[indice]
-						if linea_sub.strip_edges().is_empty() or linea_sub.strip_edges().begins_with("#"):
-							indice += 1
-							continue
-
-						var sangria_sub := _contar_espacios_sangria(linea_sub)
-						if sangria_sub <= sangria_if:
-							break
-
-						if sangria_cuerpo_if == -1:
-							sangria_cuerpo_if = sangria_sub
-						elif sangria_sub < sangria_cuerpo_if:
-							break
-
-						var cont_sub := linea_sub.strip_edges()
-						var analisis_sub := analizar_linea(cont_sub, indice + 1)
-						if not analisis_sub["ok"]:
-							return analisis_sub
-
-						cuerpo_if_anidado.append(_crear_instruccion_comando(indice + 1, cont_sub, analisis_sub))
-						indice += 1
-
-					if cuerpo_if_anidado.is_empty():
-						return _error_de_linea(
-							num_linea_if,
-							contenido_cuerpo,
-							"El condicional if necesita al menos una instrucción con sangría."
-						)
-
-					var cuerpo_else_anidado: Array = []
-					var else_num_anidado: int = 0
-					var else_cont_anidado: String = ""
-
-					var idx_la_w := indice
-					while idx_la_w < lineas.size():
-						var l_la_w := lineas[idx_la_w]
-						if l_la_w.strip_edges().is_empty() or l_la_w.strip_edges().begins_with("#"):
-							idx_la_w += 1
-							continue
-						break
-
-					if idx_la_w < lineas.size():
-						var linea_p_else_w := lineas[idx_la_w]
-						var sangria_p_else_w := _contar_espacios_sangria(linea_p_else_w)
-						var cont_p_else_w := linea_p_else_w.strip_edges()
-
-						if cont_p_else_w.to_lower().begins_with("else"):
-							if sangria_p_else_w != sangria_if:
-								return _error_de_linea(
-									idx_la_w + 1,
-									cont_p_else_w,
-									"La sangría de 'else:' debe coincidir con el 'if' correspondiente."
-								)
-							if cont_p_else_w.to_lower() != "else:":
-								return _error_de_linea(
-									idx_la_w + 1,
-									cont_p_else_w,
-									"Sintaxis incorrecta. Usa 'else:' con dos puntos al final."
-								)
-
-							else_num_anidado = idx_la_w + 1
-							else_cont_anidado = cont_p_else_w
-							indice = idx_la_w + 1
-							var sangria_cuerpo_else_w := -1
-
-							while indice < lineas.size():
-								var linea_c_else_w: String = lineas[indice]
-								if linea_c_else_w.strip_edges().is_empty() or linea_c_else_w.strip_edges().begins_with("#"):
-									indice += 1
-									continue
-
-								var sangria_c_else_w := _contar_espacios_sangria(linea_c_else_w)
-								if sangria_c_else_w <= sangria_if:
-									break
-
-								if sangria_cuerpo_else_w == -1:
-									sangria_cuerpo_else_w = sangria_c_else_w
-								elif sangria_c_else_w < sangria_cuerpo_else_w:
-									break
-
-								var cont_c_else_w := linea_c_else_w.strip_edges()
-								var analisis_else_w: Dictionary = analizar_linea(cont_c_else_w, indice + 1)
-								if not analisis_else_w["ok"]:
-									return analisis_else_w
-
-								cuerpo_else_anidado.append(_crear_instruccion_comando(indice + 1, cont_c_else_w, analisis_else_w))
-								indice += 1
-
-							if cuerpo_else_anidado.is_empty():
-								return _error_de_linea(
-									else_num_anidado,
-									else_cont_anidado,
-									"El bloque else necesita al menos una instrucción con sangría."
-								)
-
-					var ins_if_anidado: Dictionary = {
-						"tipo": "if",
-						"numero": num_linea_if,
-						"contenido": contenido_cuerpo,
-						"condition": res_if_anidado["condition"],
-						"inverted": res_if_anidado["inverted"],
-						"cuerpo": cuerpo_if_anidado
-					}
-					if not cuerpo_else_anidado.is_empty():
-						ins_if_anidado["cuerpo_else"] = cuerpo_else_anidado
-						ins_if_anidado["else_numero"] = else_num_anidado
-						ins_if_anidado["else_contenido"] = else_cont_anidado
-
-					cuerpo_while.append(ins_if_anidado)
-					continue
-
-				if cont_cuerpo_lower.begins_with("for "):
-					var num_linea_for := indice + 1
-					var res_for_anidado := _analizar_for(contenido_cuerpo, num_linea_for)
-					if not res_for_anidado["ok"]:
-						return res_for_anidado
-
-					var range_var_anidado: String = str(res_for_anidado.get("range_var", ""))
-					var repeticiones_anidado: int = int(res_for_anidado.get("repeticiones", 1))
-
-					if res_for_anidado.get("tipo_for") == "lista":
-						if res_for_anidado.has("list_var"):
-							var lv_anidado: String = res_for_anidado["list_var"]
-							if not variables_compile_env.has(lv_anidado):
-								return _error_de_linea(
-									num_linea_for,
-									contenido_cuerpo,
-									"La lista '" + lv_anidado + "' no ha sido definida antes de su uso."
-								)
-					elif not range_var_anidado.is_empty():
-						var res_range := _evaluar_expresion(range_var_anidado, variables_compile_env, {})
-						if res_range.get("ok", false):
-							repeticiones_anidado = int(res_range["val"])
-						else:
-							return _error_de_linea(
-								num_linea_for,
-								contenido_cuerpo,
-								"La variable '" + range_var_anidado + "' no ha sido definida antes de su uso en range()."
-							)
-						var validacion := _validar_repeticiones_for(repeticiones_anidado, contenido_cuerpo, num_linea_for)
-						if not validacion["ok"]:
-							return validacion
-
-					var sangria_for_anidado := sangria_cuerpo
-					var cuerpo_for_anidado: Array = []
-					indice += 1
-
-					while indice < lineas.size():
-						var linea_sub_for := lineas[indice]
-						if linea_sub_for.strip_edges().is_empty() or linea_sub_for.strip_edges().begins_with("#"):
-							indice += 1
-							continue
-						var sangria_sub_for := _contar_espacios_sangria(linea_sub_for)
-						if sangria_sub_for <= sangria_for_anidado:
-							break
-
-						var cont_sub_for := linea_sub_for.strip_edges()
-						var cont_sub_for_lower := cont_sub_for.to_lower()
-
-						if cont_sub_for_lower.begins_with("if "):
-							var num_if_for := indice + 1
-							var res_if_for := _analizar_if(cont_sub_for, num_if_for)
-							if not res_if_for["ok"]:
-								return res_if_for
-
-							var sangria_if_for := sangria_sub_for
-							var cuerpo_if_for: Array = []
-							indice += 1
-
-							while indice < lineas.size():
-								var linea_if_sub := lineas[indice]
-								if linea_if_sub.strip_edges().is_empty() or linea_if_sub.strip_edges().begins_with("#"):
-									indice += 1
-									continue
-								var sangria_if_sub := _contar_espacios_sangria(linea_if_sub)
-								if sangria_if_sub <= sangria_if_for:
-									break
-
-								var cont_if_sub := linea_if_sub.strip_edges()
-								var analisis_if_sub := analizar_linea(cont_if_sub, indice + 1)
-								if not analisis_if_sub["ok"]:
-									return analisis_if_sub
-
-								cuerpo_if_for.append(_crear_instruccion_comando(indice + 1, cont_if_sub, analisis_if_sub))
-								indice += 1
-
-							if cuerpo_if_for.is_empty():
-								return _error_de_linea(
-									num_if_for,
-									cont_sub_for,
-									"El condicional if necesita al menos una instrucción con sangría."
-								)
-
-							cuerpo_for_anidado.append({
-								"tipo": "if",
-								"numero": num_if_for,
-								"contenido": cont_sub_for,
-								"condition": res_if_for["condition"],
-								"inverted": res_if_for["inverted"],
-								"cuerpo": cuerpo_if_for
-							})
-							continue
-
-						var llamada_cmd_for := _analizar_llamada_funcion(cont_sub_for, funciones_compile_env, indice + 1)
-						if llamada_cmd_for.get("es_llamada", false):
-							if not llamada_cmd_for["ok"]:
-								return llamada_cmd_for
-							cuerpo_for_anidado.append(llamada_cmd_for)
-							indice += 1
-							continue
-
-						var analisis_cmd_for := analizar_linea(cont_sub_for, indice + 1)
-						if not analisis_cmd_for["ok"]:
-							return analisis_cmd_for
-
-						cuerpo_for_anidado.append(_crear_instruccion_comando(indice + 1, cont_sub_for, analisis_cmd_for))
-						indice += 1
-
-					if cuerpo_for_anidado.is_empty():
-						return _error_de_linea(
-							num_linea_for,
-							contenido_cuerpo,
-							"El bucle for necesita al menos una instrucción con sangría."
-						)
-
-					var ins_for_anidado: Dictionary = {
-						"tipo": "for",
-						"tipo_for": res_for_anidado.get("tipo_for", "range"),
-						"loop_var": res_for_anidado.get("loop_var", ""),
-						"list_var": res_for_anidado.get("list_var", ""),
-						"list_literal": res_for_anidado.get("list_literal", []),
-						"numero": num_linea_for,
-						"contenido": contenido_cuerpo,
-						"repeticiones": repeticiones_anidado,
-						"range_var": range_var_anidado,
-						"cuerpo": cuerpo_for_anidado
-					}
-					cuerpo_while.append(ins_for_anidado)
-					continue
-
-				var llamada_while := _analizar_llamada_funcion(contenido_cuerpo, funciones_compile_env, indice + 1)
-				if llamada_while.get("es_llamada", false):
-					if not llamada_while["ok"]:
-						return llamada_while
-					cuerpo_while.append(llamada_while)
-					indice += 1
-					continue
-
-				var analisis_cmd: Dictionary = analizar_linea(contenido_cuerpo, indice + 1)
-				if not analisis_cmd["ok"]:
-					return analisis_cmd
-
-				cuerpo_while.append(_crear_instruccion_comando(indice + 1, contenido_cuerpo, analisis_cmd))
-				indice += 1
+			var cuerpo_while: Array = res_w_b["instrucciones"]
+			indice = int(res_w_b["siguiente_indice"])
 
 			if cuerpo_while.is_empty():
-				return _error_de_linea(
-					numero_linea,
-					contenido,
-					"El bucle while necesita al menos una instrucción con sangría."
-				)
+				return _error_de_linea(numero_linea, contenido, "El bucle while necesita al menos una instrucción con sangría.")
 
 			instrucciones.append({
 				"tipo": "while",
@@ -2075,24 +2374,21 @@ func compilar_programa(codigo: String) -> Dictionary:
 			indice += 1
 			continue
 
-		var analisis: Dictionary = analizar_linea(
-			contenido,
-			numero_linea
-		)
-
+		var analisis: Dictionary = analizar_linea(contenido, numero_linea)
 		if not analisis["ok"]:
 			return analisis
 
 		var ins_raiz := _crear_instruccion_comando(numero_linea, contenido, analisis)
 		ins_raiz["loop_iteration"] = 0
 		instrucciones.append(ins_raiz)
-
 		indice += 1
 
 	return {
 		"ok": true,
-		"instrucciones": instrucciones
+		"instrucciones": instrucciones,
+		"siguiente_indice": indice
 	}
+
 
 func _analizar_for(
 	contenido: String,
@@ -2111,35 +2407,70 @@ func _analizar_for(
 	var coincidencia_range := expresion_range.search(contenido)
 
 	if coincidencia_range != null:
-		var arg_range := coincidencia_range.get_string(2).strip_edges()
-		var repeticiones := 0
-		var range_var := ""
-
-		if arg_range.is_valid_int():
-			repeticiones = int(arg_range)
-		elif _es_identificador_valido(arg_range) or _es_expresion_valida(arg_range):
-			range_var = arg_range
-		else:
+		var loop_var := coincidencia_range.get_string(1).strip_edges()
+		if not _es_identificador_valido(loop_var):
 			return _error_de_linea(
 				numero_linea,
 				contenido,
-				"range() debe contener un número entero o una variable válida."
+				"'" + loop_var + "' no es un nombre de variable válido para el bucle for."
 			)
+		var arg_raw := coincidencia_range.get_string(2).strip_edges()
+		var args_range := _dividir_por_comas_nivel_cero(arg_raw)
 
-		if not range_var.is_empty():
+		if args_range.size() == 1:
+			var arg_range := args_range[0]
+			var repeticiones := 0
+			var range_var := ""
+
+			if arg_range.is_valid_int():
+				repeticiones = int(arg_range)
+			elif _es_identificador_valido(arg_range) or _es_expresion_valida(arg_range):
+				range_var = arg_range
+			else:
+				return _error_de_linea(
+					numero_linea,
+					contenido,
+					"range() debe contener un número entero o una variable válida."
+				)
+
+			if not range_var.is_empty():
+				return {
+					"ok": true,
+					"tipo_for": "range",
+					"loop_var": loop_var,
+					"repeticiones": 1,
+					"range_var": range_var,
+					"range_args": args_range
+				}
+
+			var res_val := _validar_repeticiones_for(repeticiones, contenido, numero_linea)
+			if res_val["ok"]:
+				res_val["tipo_for"] = "range"
+				res_val["loop_var"] = loop_var
+				res_val["range_args"] = args_range
+			return res_val
+
+		if args_range.size() == 2 or args_range.size() == 3:
+			for a in args_range:
+				if not _es_expresion_valida(a):
+					return _error_de_linea(
+						numero_linea,
+						contenido,
+						"Argumento inválido en range(): '" + a + "'."
+					)
 			return {
 				"ok": true,
-				"tipo_for": "range",
-				"loop_var": coincidencia_range.get_string(1),
-				"repeticiones": 1,
-				"range_var": range_var
+				"tipo_for": "range_ext",
+				"loop_var": loop_var,
+				"range_args": args_range,
+				"repeticiones": 1
 			}
 
-		var res_val := _validar_repeticiones_for(repeticiones, contenido, numero_linea)
-		if res_val["ok"]:
-			res_val["tipo_for"] = "range"
-			res_val["loop_var"] = coincidencia_range.get_string(1)
-		return res_val
+		return _error_de_linea(
+			numero_linea,
+			contenido,
+			"range() acepta 1, 2 o 3 argumentos: range(fin), range(inicio, fin) o range(inicio, fin, paso)."
+		)
 
 	# Comprobar iteración sobre listas: for <var> in <lista_o_identificador>:
 	var expresion_lista := RegEx.new()
@@ -2217,39 +2548,32 @@ func _analizar_if(contenido: String, numero_linea: int) -> Dictionary:
 			"Falta el carácter de dos puntos ':' al final del condicional if."
 		)
 	var condicion := contenido.substr(3, contenido.length() - 4).strip_edges()
-	var invertido := false
-	if condicion.begins_with("not "):
-		invertido = true
-		condicion = condicion.substr(4).strip_edges()
-	if condicion == "spid.hay_mineral()" or condicion == "hay_mineral()":
-		return {
-			"ok": true,
-			"condition": "spid.hay_mineral()",
-			"inverted": invertido
-		}
-	if condicion in ["spid.tiene_espacio()", "tiene_espacio()"]:
-		return {
-			"ok": true,
-			"condition": "spid.tiene_espacio()",
-			"inverted": invertido
-		}
-	if condicion in ["spid.en_base()", "en_base()"]:
-		return {
-			"ok": true,
-			"condition": "spid.en_base()",
-			"inverted": invertido
-		}
-	if condicion in ["spid.hay_mineral", "hay_mineral", "spid.tiene_espacio", "tiene_espacio", "spid.en_base", "en_base"]:
+	var val := _validar_condicion(condicion)
+	if not val["ok"]:
+		return _error_de_linea(numero_linea, contenido, val["message"])
+	return {
+		"ok": true,
+		"condition": condicion,
+		"inverted": false
+	}
+
+
+func _analizar_elif(contenido: String, numero_linea: int) -> Dictionary:
+	if not contenido.ends_with(":"):
 		return _error_de_linea(
 			numero_linea,
 			contenido,
-			"Te faltaron los paréntesis de la función: usa 'if " + condicion + "():'"
+			"Falta el carácter de dos puntos ':' al final del condicional elif."
 		)
-	return _error_de_linea(
-		numero_linea,
-		contenido,
-		"Condición no reconocida. Sensores disponibles: spid.hay_mineral(), spid.tiene_espacio(), spid.en_base()"
-	)
+	var condicion := contenido.substr(5, contenido.length() - 6).strip_edges()
+	var val := _validar_condicion(condicion)
+	if not val["ok"]:
+		return _error_de_linea(numero_linea, contenido, val["message"])
+	return {
+		"ok": true,
+		"condition": condicion,
+		"inverted": false
+	}
 
 func _crear_resultado(codigo: String) -> Dictionary:
 	return {
@@ -2342,63 +2666,12 @@ func _analizar_while(contenido: String, numero_linea: int) -> Dictionary:
 		)
 
 	var condicion := contenido.substr(5, contenido.length() - 6).strip_edges()
-	var invertido := false
+	var val := _validar_condicion(condicion)
+	if not val["ok"]:
+		return _error_de_linea(numero_linea, contenido, val["message"])
 
-	if condicion.begins_with("not ") or condicion.begins_with("NOT "):
-		invertido = true
-		condicion = condicion.substr(4).strip_edges()
-
-	var condiciones_validas := [
-		"True",
-		"False",
-		"true",
-		"false",
-		"spid.hay_mineral()",
-		"hay_mineral()",
-		"spid.tiene_espacio()",
-		"tiene_espacio()",
-		"spid.en_base()",
-		"en_base()"
-	]
-	
-	if condicion in condiciones_validas:
-		return {
-			"ok": true,
-			"condition": condicion,
-			"inverted": invertido
-		}
-
-	# Validación de comparaciones de recursos (ej: spid.minerales_en_nave() < 10)
-	var regex_comp := RegEx.new()
-	if regex_comp.compile("^(?i)(spid\\.)?(minerales_en_nave|minerales_en_spid|minerales_en_rover|minerales)\\(\\)\\s*(<|<=|>|>=|==|!=)\\s*(\\d+)$") == OK:
-		var match := regex_comp.search(condicion)
-		if match != null:
-			return {
-				"ok": true,
-				"condition": condicion,
-				"inverted": invertido
-			}
-
-	var regex_sin_parentesis := RegEx.new()
-	if regex_sin_parentesis.compile("^(?i)(spid\\.)?(minerales_en_nave|minerales_en_spid|minerales_en_rover|minerales)\\s*(<|<=|>|>=|==|!=)") == OK:
-		if regex_sin_parentesis.search(condicion) != null:
-			return _error_de_linea(
-				numero_linea,
-				contenido,
-				"Te faltaron los paréntesis '()' en la función: usa 'spid.minerales_en_nave() < ...'"
-			)
-
-	if condicion in ["spid.hay_mineral", "hay_mineral", "spid.tiene_espacio", "tiene_espacio", "spid.en_base", "en_base", "spid.minerales_en_nave", "minerales_en_nave", "spid.minerales_en_spid", "minerales_en_spid", "spid.minerales_en_rover", "minerales_en_rover"]:
-		return _error_de_linea(
-			numero_linea,
-			contenido,
-			"Te faltaron los paréntesis '()' en la condición: usa '" + condicion + "()'"
-		)
-
-	return _error_de_linea(
-		numero_linea,
-		contenido,
-		"Condición no válida para while. Puedes usar True, False, " +
-		"sensores como spid.tiene_espacio(), o comparaciones como " +
-		"spid.minerales_en_nave() < 10."
-	)
+	return {
+		"ok": true,
+		"condition": condicion,
+		"inverted": false
+	}

@@ -45,70 +45,68 @@ const CONOCIMIENTOS := {
 		"errores": "Olvidar los dos puntos ':' al final, olvidar aplicar sangría a las acciones interiores, o no incluir una condición de parada o retorno a base."
 	},
 	"bucle_for": {
-		"nombre": "Bucle For (Repetición Exacta)",
+		"nombre": "Bucle For (Repetición y Control)",
 		"categoria": "Control",
-		"descripcion": "Estructura de control que permite repetir un bloque de instrucciones un número exacto de veces usando range(N). Todo lo que se repite debe llevar sangría (tabulación o 4 espacios).",
-		"sintaxis": "for <variable> in range(<repeticiones>):\n    <instrucciones_con_sangria>",
-		"ejemplo": "for ciclo in range(10):\n    spid.norte()\n    spid.minar()\n    spid.sur()\nspid.transferir()  # Fuera del bucle",
-		"errores": "Olvidar los dos puntos ':' al final de range(), o no aplicar sangría a las instrucciones interiores."
+		"descripcion": "Repite un bloque usando range(N), range(inicio, fin, paso) o recorriendo una lista. Dentro de 'for' y 'while' puedes usar 'break' para salir del bucle y 'continue' para saltar a la siguiente iteración.",
+		"sintaxis": "for i in range(N):\nfor i in range(inicio, fin):\nfor dir in lista:\n    break / continue",
+		"ejemplo": "for paso in range(1, 6):\n    if paso % 2 == 0:\n        continue\n    spid.norte()\n    if spid.hay_mineral():\n        spid.minar()\n        break",
+		"errores": "Olvidar los dos puntos ':' al final, usar range(0), o usar 'break'/'continue' fuera de un bucle."
 	},
 	"condicional_if": {
-		"nombre": "Condicional If (Decisiones)",
+		"nombre": "Condicionales (If / Elif / Lógica)",
 		"categoria": "Control",
-		"descripcion": "Permite al spid tomar decisiones lógicas en base al estado de sus sensores o del terreno. Si la condición es verdadera, ejecuta el bloque.",
-		"sintaxis": "if <condicion>:\n    <instrucciones_con_sangria>",
-		"ejemplo": "if spid.hay_mineral():\n    spid.minar()",
-		"errores": "Olvidar los dos puntos ':', olvidar los paréntesis en los sensores (ej: 'spid.hay_mineral' sin '()') o no aplicar sangría a la acción interior."
+		"descripcion": "Toma decisiones con 'if', 'elif' y 'else'. Puedes combinar varias condiciones usando 'and' (&), 'or' (|) y 'not', además de comparar valores con ==, !=, <, <=, > y >=.",
+		"sintaxis": "if <cond1> and <cond2>:\n    ...\nelif <cond3> or not <cond4>:\n    ...\nelse:\n    ...",
+		"ejemplo": "if spid.hay_mineral() and spid.valor_mineral() >= 3:\n    spid.minar()\nelif spid.hay_mineral() or not spid.en_base():\n    spid.norte()\nelse:\n    spid.transferir()",
+		"errores": "Usar '=' en vez de '==' al comparar, olvidar ':' al final o olvidar '()' en los sensores."
 	},
 	"variable": {
-		"nombre": "Variables",
+		"nombre": "Variables y Operadores",
 		"categoria": "Organización",
-		"descripcion": "Una variable es un espacio asignado en memoria para almacenar un dato (como un entero) bajo un nombre único, permitiendo reutilizar ese dato en múltiples operaciones.",
-		"sintaxis": "nombre_variable = valor",
-		"ejemplo": "pasos = 1\nspid.norte(pasos)\nspid.minar()\nspid.sur(pasos)\nspid.transferir()",
-		"errores": "Intentar usar una variable antes de definirla (ej: spid.norte(pasos) sin definir 'pasos = 2') o utilizar nombres de palabras clave del sistema."
+		"descripcion": "Almacena números, textos o resultados en memoria. Soporta operaciones con precedencia real (*, //, %, +, -), paréntesis y asignaciones compuestas (+=, -=, *=, //=, %=).",
+		"sintaxis": "x = (2 + 3) * 2\nx += 1\nx -= 1",
+		"ejemplo": "pasos = 1\npasos += 1\nspid.norte(pasos)\nspid.minar()\nspid.sur(pasos)\nspid.transferir()",
+		"errores": "Usar una variable antes de definirla o dividir por cero con '// 0'."
+	},
+	"lista": {
+		"nombre": "Listas y Colecciones",
+		"categoria": "Organización",
+		"descripcion": "Guarda secuencias de direcciones o valores en una lista [...]. Puedes consultar su tamaño con len(lista), agregar con .append(x), quitar con .pop() y leer o modificar por índice (incluso negativo como lista[-1]).",
+		"sintaxis": "ruta = [\"norte\", \"este\"]\nruta.append(\"sur\")\ntotal = len(ruta)\nprimera = ruta[0]",
+		"ejemplo": "ruta = [\"norte\", \"este\"]\nruta.append(\"sur\")\nfor i in range(0, len(ruta)):\n    spid.mover(ruta[i])",
+		"errores": "Acceder a un índice fuera de rango o hacer pop() en una lista vacía."
 	},
 	"funcion": {
-		"nombre": "Funciones Propias",
+		"nombre": "Funciones Propias (def / return)",
 		"categoria": "Organización",
-		"descripcion": "Bloques de código personalizados definidos por el jugador para reutilizar rutinas complejas sin duplicar código.",
-		"sintaxis": "def mi_rutina():\n    <instrucciones>",
-		"ejemplo": "# Próximamente",
-		"errores": "Archivo cifrado."
+		"descripcion": "Define bloques reutilizables con 'def nombre():' o con parámetros 'def nombre(pasos):'. Usa 'return' para salir temprano o devolver un resultado.",
+		"sintaxis": "def rutina(pasos):\n    if pasos <= 0:\n        return\n    spid.norte(pasos)",
+		"ejemplo": "def recolectar(pasos):\n    if pasos <= 0:\n        return\n    spid.norte(pasos)\n    if spid.hay_mineral():\n        spid.minar()\n    spid.sur(pasos)\n\nrecolectar(2)",
+		"errores": "Llamar a la función antes de definirla, pasar un número incorrecto de argumentos o usar 'return' fuera de 'def'."
 	},
 	"movimiento": {
-		"nombre": "Movimiento",
+		"nombre": "Movimiento y spid.mover()",
 		"categoria": "Comandos",
-		"descripcion": "Ordena al Spid desplazarse por la cuadrícula del mapa. Recibe de forma opcional el número de casillas a avanzar como parámetro.",
-		"sintaxis": "spid.norte(pasos)
-spid.sur(pasos)
-spid.este(pasos)
-spid.oeste(pasos)",
-		"ejemplo": "spid.norte()   # Avanza 1 casilla\nspid.sur(2)    # Avanza 2 casillas",
+		"descripcion": "Ordena al Spid desplazarse por la cuadrícula del mapa. También puedes usar spid.mover(direccion, pasos) con textos o elementos de una lista.",
+		"sintaxis": "spid.norte(pasos)\nspid.sur(pasos)\nspid.este(pasos)\nspid.oeste(pasos)\nspid.mover(dir, pasos)",
+		"ejemplo": "spid.norte()   # Avanza 1 casilla\nspid.sur(2)    # Avanza 2 casillas\nspid.mover(\"este\", 2)",
 		"errores": "Chocar con los límites del mapa o ingresar parámetros no numéricos."
 	},
 	"acciones": {
 		"nombre": "Minería y Transferencia",
 		"categoria": "Comandos",
-		"descripcion": "Acciones principales para interactuar con los recursos del entorno y completar las cuotas de recolección.",
-		"sintaxis": "spid.minar()
-spid.transferir()",
-		"ejemplo": "spid.minar()
-spid.sur()
-spid.transferir()",
+		"descripcion": "Extrae minerales verdes (1), morados (3) o azules (5) y transfiérelos en la base para financiar mejoras de Terreno, Hardware y Código.",
+		"sintaxis": "spid.minar()\nspid.transferir()",
+		"ejemplo": "if spid.hay_mineral():\n    spid.minar()\nif spid.en_base():\n    spid.transferir()",
 		"errores": "Intentar minar cuando no hay minerales o el inventario está lleno. Intentar transferir fuera de la base."
 	},
 	"sensores": {
 		"nombre": "Sensores del Spid",
 		"categoria": "Comandos",
-		"descripcion": "El Spid cuenta con sensores integrados para evaluar su entorno y estado. Devuelven un valor verdadero (True/False) o un número.",
-		"sintaxis": "spid.hay_mineral()
-spid.tiene_espacio()
-spid.en_base()
-spid.minerales_en_spid()
-spid.minerales_en_nave()",
-		"ejemplo": "# Sensor de presencia de mineral:\nif spid.hay_mineral():\n    spid.minar()\n\n# Comprobar minerales en la nave con operador menor que (<):\nif spid.minerales_en_nave() < 20:\n    spid.norte()",
-		"errores": "Olvidar los paréntesis al llamar al sensor, o usar un sensor fuera de una condición o evaluación."
+		"descripcion": "Sensores integrados para evaluar el entorno, carga, valor del mineral y coordenadas en tiempo real.",
+		"sintaxis": "spid.hay_mineral()\nspid.valor_mineral()\nspid.tiene_espacio()\nspid.en_base()\nspid.minerales_en_spid()\nspid.minerales_en_nave()\nspid.pos_x()\nspid.pos_y()\nspid.tamano_mundo()",
+		"ejemplo": "# Priorizar morados/azules y volver a base por coordenadas:\nif spid.hay_mineral() and spid.valor_mineral() >= 3:\n    spid.minar()\nwhile spid.pos_x() > 0:\n    spid.oeste()\nwhile spid.pos_y() > 0:\n    spid.sur()",
+		"errores": "Olvidar los paréntesis '()' al llamar al sensor, o usar '=' en lugar de '==' al comparar."
 	}
 }
 

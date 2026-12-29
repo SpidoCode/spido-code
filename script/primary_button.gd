@@ -16,13 +16,13 @@ static func apply(button: Button) -> void:
 
 	var normal := _recolor(base, Color("#80BC87"), Color("#609769"))
 	var hover := _recolor(base, Color("#67A975"), Color("#B6DEC0"))
-	var pressed := _recolor(base, Color("#70A978"), Color("#507D58"))
+	var estilo_pressed := _recolor(base, Color("#70A978"), Color("#507D58"))
 	var sink := minf(3.0, base.get_margin(SIDE_BOTTOM))
-	pressed.content_margin_top = base.get_margin(SIDE_TOP) + sink
-	pressed.content_margin_bottom = base.get_margin(SIDE_BOTTOM) - sink
-	pressed.set_border_width(SIDE_TOP, base.get_border_width(SIDE_TOP) + int(sink))
-	pressed.set_border_width(SIDE_BOTTOM, maxi(0, base.get_border_width(SIDE_BOTTOM) - int(sink)))
-	pressed.shadow_offset = base.shadow_offset - Vector2(0, sink)
+	estilo_pressed.content_margin_top = base.get_margin(SIDE_TOP) + sink
+	estilo_pressed.content_margin_bottom = base.get_margin(SIDE_BOTTOM) - sink
+	estilo_pressed.set_border_width(SIDE_TOP, base.get_border_width(SIDE_TOP) + int(sink))
+	estilo_pressed.set_border_width(SIDE_BOTTOM, maxi(0, base.get_border_width(SIDE_BOTTOM) - int(sink)))
+	estilo_pressed.shadow_offset = base.shadow_offset - Vector2(0, sink)
 
 	var focus := normal.duplicate() as StyleBoxFlat
 	focus.draw_center = false
@@ -35,12 +35,12 @@ static func apply(button: Button) -> void:
 	button.add_theme_stylebox_override(&"focus", focus)
 	if button.toggle_mode:
 		# A latched button retains its selected color at full height.
-		var selected := _recolor(base, pressed.bg_color, pressed.border_color)
+		var selected := _recolor(base, estilo_pressed.bg_color, estilo_pressed.border_color)
 		_set_pressed_style(button, selected)
-		button.button_down.connect(_set_pressed_style.bind(button, pressed))
+		button.button_down.connect(_set_pressed_style.bind(button, estilo_pressed))
 		button.button_up.connect(_set_pressed_style.bind(button, selected))
 	else:
-		_set_pressed_style(button, pressed)
+		_set_pressed_style(button, estilo_pressed)
 
 	var disabled_color := button.get_theme_color(&"font_disabled_color")
 	_update_cursor(button)

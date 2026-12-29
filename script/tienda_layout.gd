@@ -1,333 +1,336 @@
 extends RefCounted
-## Distribución adaptable: los controles existentes conservan sus señales y estado.
+## Diseño de Tienda estilo CodeMarket en 3 pestañas: Terreno, Hardware y Código.
 
 const BG := Color("202833")
-const PANEL := Color("454D5A")
-const SURFACE := Color("596372")
-const GREEN := Color("8BCB91")
-const GREEN_DARK := Color("6FAF78")
+const CANVAS_BG := Color("2C3440")
+const CARD_LOCKED := Color("202833")
+const CARD_READY := Color("4D5766")
+const CARD_READY_WAIT := Color("3B4350")
+const CARD_BOUGHT := Color("2B4B35")
+const DETAIL_BG := Color("28303B")
+const GREEN := Color("6FAF78")
+const GREEN_BRIGHT := Color("8BCB91")
+const GREEN_DARK := Color("4A7B56")
+const GRAY_LIGHT := Color("8E97A4")
+const GRAY_BORDER := Color("596372")
+const GRAY_DARK_BORDER := Color("3B4350")
+const TAB_INACTIVE := Color("37404C")
 const TEXT := Color("F4F6F2")
+const TEXT_MUTED := Color("9AA3AF")
 const SHADOW := Color("111720")
 
-class TiendaInputRouter extends Node:
-	var scroll: ScrollContainer
-	var mapa: Control
-	var arrastrando := false
-	var ultimo_mouse := Vector2.ZERO
-	var zoom_forzado := 0.58
+const TABS := ["Terreno", "Hardware", "Código"]
 
-	func _ready() -> void:
-		# Aplicar la escala después del primer reajuste de los Containers.
-		call_deferred("_aplicar_estado_inicial")
-		set_process(true)
+# Definición visual de nodos por pestaña (posiciones en lienzo de ~870x305)
+const ARBOL_TABS := {
+	"Terreno": [
+		{"id": "BASE_1X1", "nombre": "Base 1×1", "pos": Vector2(20, 48), "hijos": ["EXPANSION_1"]},
+		{"id": "EXPANSION_1", "nombre": "Corredor 1×3", "pos": Vector2(190, 48), "hijos": ["EXPANSION_2"]},
+		{"id": "EXPANSION_2", "nombre": "Sector 2×3", "pos": Vector2(360, 48), "hijos": ["EXPANSION_3"]},
+		{"id": "EXPANSION_3", "nombre": "Sector 3×3", "pos": Vector2(530, 48), "hijos": ["SECTOR_4X3"]},
+		{"id": "SECTOR_4X3", "nombre": "Sector 4×3", "pos": Vector2(700, 48), "hijos": ["SECTOR_4X4"]},
+		{"id": "SECTOR_4X4", "nombre": "Sector 4×4", "pos": Vector2(700, 185), "hijos": ["SECTOR_5X4"]},
+		{"id": "SECTOR_5X4", "nombre": "Sector 5×4", "pos": Vector2(530, 185), "hijos": ["SECTOR_5X5"]},
+		{"id": "SECTOR_5X5", "nombre": "Sector 5×5", "pos": Vector2(360, 185), "hijos": ["SECTOR_6X6"]},
+		{"id": "SECTOR_6X6", "nombre": "Sector 6×6", "pos": Vector2(190, 185), "hijos": ["SECTOR_8X8"]},
+		{"id": "SECTOR_8X8", "nombre": "Sector 8×8", "pos": Vector2(20, 185), "hijos": []},
+	],
+	"Hardware": [
+		{"id": "MINERIA_RAPIDA", "nombre": "Taladro", "pos": Vector2(115, 55), "hijos": ["HW_MOVE_SPEED", "HW_SHIP_CAP"]},
+		{"id": "HW_MOVE_SPEED", "nombre": "Motores", "pos": Vector2(360, 55), "hijos": ["HW_SPID_CAP"]},
+		{"id": "HW_SPID_CAP", "nombre": "Tolva Spid", "pos": Vector2(605, 55), "hijos": []},
+		{"id": "HW_SHIP_CAP", "nombre": "Bodega Nave", "pos": Vector2(115, 185), "hijos": ["HW_REFINERY"]},
+		{"id": "HW_REFINERY", "nombre": "Refinador", "pos": Vector2(360, 185), "hijos": ["TELEMETRIA"]},
+		{"id": "TELEMETRIA", "nombre": "Telemetría", "pos": Vector2(535, 185), "hijos": ["PROTOCOLO_MAESTRO"]},
+		{"id": "PROTOCOLO_MAESTRO", "nombre": "Protocolo Maestro", "pos": Vector2(700, 185), "hijos": []},
+	],
+	"Código": [
+		{"id": "BUCLE_WHILE", "nombre": "while", "pos": Vector2(355, 16), "hijos": ["CONDICIONAL_IF", "VARIABLES", "TELEMETRIA"]},
+		{"id": "CONDICIONAL_IF", "nombre": "if / elif / and / or", "pos": Vector2(85, 116), "hijos": ["BUCLE_FOR"]},
+		{"id": "BUCLE_FOR", "nombre": "for / range()", "pos": Vector2(85, 218), "hijos": []},
+		{"id": "VARIABLES", "nombre": "Variables (+=)", "pos": Vector2(355, 116), "hijos": ["SECTOR_4X3"]},
+		{"id": "SECTOR_4X3", "nombre": "Listas / len()", "pos": Vector2(355, 218), "hijos": []},
+		{"id": "TELEMETRIA", "nombre": "break / continue", "pos": Vector2(625, 116), "hijos": ["SECTOR_4X4"]},
+		{"id": "SECTOR_4X4", "nombre": "def / return", "pos": Vector2(545, 218), "hijos": ["SECTOR_5X4"]},
+		{"id": "SECTOR_5X4", "nombre": "def(params)", "pos": Vector2(710, 218), "hijos": []},
+	]
+}
 
-	func _process(_delta: float) -> void:
-		# ScrollContainer puede reajustar el Control hijo al cambiar el layout;
-		# mantener la transformación aquí evita que el mapa vuelva a escala 1.
-		if mapa != null and not is_equal_approx(mapa.scale.x, zoom_forzado):
-			mapa.scale = Vector2.ONE * zoom_forzado
 
-	func _ajustar_scroll_al_pivote(mouse_local: Vector2, punto_mapa: Vector2, zoom_nuevo: float) -> void:
-		await get_tree().process_frame
-		var nuevo_scroll := punto_mapa * zoom_nuevo - mouse_local
-		var max_horizontal := int(maxf(0.0, scroll.get_h_scroll_bar().max_value - scroll.get_h_scroll_bar().page))
-		var max_vertical := int(maxf(0.0, scroll.get_v_scroll_bar().max_value - scroll.get_v_scroll_bar().page))
-		scroll.scroll_horizontal = clampi(int(nuevo_scroll.x), 0, max_horizontal)
-		scroll.scroll_vertical = clampi(int(nuevo_scroll.y), 0, max_vertical)
-
-	func _aplicar_estado_inicial() -> void:
-		if mapa == null:
-			return
-		mapa.pivot_offset = Vector2.ZERO
-		zoom_forzado = 0.58
-		mapa.scale = Vector2.ONE * zoom_forzado
-		mapa.custom_minimum_size = Vector2(1400, 1080)
-		mapa.size = Vector2(1400, 1080)
-		scroll.scroll_horizontal = 0
-		scroll.scroll_vertical = 0
-
-	func _input(event: InputEvent) -> void:
-		if scroll == null or mapa == null or not scroll.is_visible_in_tree():
-			return
-		if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
-			if event.pressed and scroll.get_global_rect().has_point(event.position):
-				arrastrando = true
-				ultimo_mouse = event.position
-			elif not event.pressed:
-				arrastrando = false
-			return
-		if event is InputEventMouseMotion and arrastrando:
-			scroll.scroll_horizontal = maxi(0, scroll.scroll_horizontal - int(event.relative.x))
-			scroll.scroll_vertical = maxi(0, scroll.scroll_vertical - int(event.relative.y))
-			ultimo_mouse = event.position
-			get_viewport().set_input_as_handled()
-			return
-		if event is InputEventMouseButton and event.pressed and event.ctrl_pressed and (event.button_index == MOUSE_BUTTON_WHEEL_UP or event.button_index == MOUSE_BUTTON_WHEEL_DOWN):
-			var zoom_actual: float = float(mapa.get_meta("zoom", 1.0))
-			var factor := 1.1 if event.button_index == MOUSE_BUTTON_WHEEL_UP else 0.9
-			var zoom_nuevo := clampf(zoom_actual * factor, 0.45, 1.45)
-			if not is_equal_approx(zoom_actual, zoom_nuevo):
-				var mouse_local: Vector2 = event.position - scroll.global_position
-				var punto_mapa: Vector2 = (mouse_local + Vector2(scroll.scroll_horizontal, scroll.scroll_vertical)) / zoom_actual
-				mapa.set_meta("zoom", zoom_nuevo)
-				zoom_forzado = zoom_nuevo
-				mapa.scale = Vector2.ONE * zoom_nuevo
-				mapa.custom_minimum_size = Vector2(1400, 1080)
-				mapa.size = Vector2(1400, 1080)
-				_ajustar_scroll_al_pivote(mouse_local, punto_mapa, zoom_nuevo)
-			get_viewport().set_input_as_handled()
-
-static func construir(panel: Control) -> void:
-	if not panel or not panel.has_node("LienzoArbol"):
+static func renderizar_codemarket(
+	destino: GridContainer,
+	estados_items: Dictionary,
+	minerales_nave: int,
+	tab_actual: String,
+	item_seleccionado: String,
+	on_tab_selected: Callable,
+	on_item_selected: Callable,
+	on_refresh: Callable
+) -> void:
+	if not is_instance_valid(destino):
 		return
-	panel.z_index = 200
-	# La tienda es una capa modal: bloquea los clics hacia la interfaz del mundo.
-	panel.mouse_filter = Control.MOUSE_FILTER_STOP
-	var lienzo: Control = panel.get_node("LienzoArbol")
-	var originales := {}
-	for hijo in lienzo.get_children():
-		originales[hijo.name] = hijo
-		if hijo is CanvasItem:
-			hijo.hide()
-	# El PanelTienda sigue cubriendo la pantalla para bloquear entradas, pero el
-	# contenedor visual queda centrado y con tamaño controlado.
-	panel.add_theme_stylebox_override("panel", _estilo(Color(0, 0, 0, 0), Color(0, 0, 0, 0), 0, 0, 0))
-	var oscurecedor := ColorRect.new()
-	oscurecedor.name = "OscurecedorTienda"
-	oscurecedor.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	oscurecedor.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	oscurecedor.color = Color(0.02, 0.04, 0.06, 0.68)
-	oscurecedor.z_index = -20
-	panel.add_child(oscurecedor)
-	lienzo.set_anchors_preset(Control.PRESET_CENTER)
-	lienzo.anchor_left = 0.5
-	lienzo.anchor_top = 0.5
-	lienzo.anchor_right = 0.5
-	lienzo.anchor_bottom = 0.5
-	lienzo.offset_left = -620
-	lienzo.offset_top = -350
-	lienzo.offset_right = 620
-	lienzo.offset_bottom = 350
-	lienzo.add_theme_stylebox_override("panel", _estilo(PANEL, SURFACE, 3, 14, 8))
-	var margen := MarginContainer.new()
-	lienzo.add_child(margen)
-	margen.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	for lado in ["left", "right", "top", "bottom"]:
-		margen.add_theme_constant_override("margin_" + lado, 24)
-	var columna := VBoxContainer.new()
-	margen.add_child(columna)
-	columna.add_theme_constant_override("separation", 18)
-	var cabecera := HBoxContainer.new()
-	columna.add_child(cabecera)
-	var titulos := VBoxContainer.new()
-	titulos.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	cabecera.add_child(titulos)
-	_texto(titulos, "CENTRO DE MEJORAS", 26, GREEN)
-	_texto(titulos, "Amplía tu terreno. Cada etapa incorpora nuevas herramientas de Python.", 16, TEXT)
-	var cerrar: Button = originales["BotonCerrar"]
-	cerrar.reparent(cabecera)
-	cerrar.custom_minimum_size = Vector2(110, 44)
-	cerrar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	cerrar.show()
-	_texto(columna, "PROGRESIÓN  /  Desliza para explorar las etapas", 15, GREEN)
-	var scroll := ScrollContainer.new()
-	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_SHOW_NEVER
-	scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_SHOW_NEVER
-	scroll.follow_focus = false
-	scroll.focus_mode = Control.FOCUS_NONE
-	scroll.mouse_filter = Control.MOUSE_FILTER_PASS
-	scroll.get_h_scroll_bar().hide()
-	scroll.get_v_scroll_bar().hide()
-	scroll.get_h_scroll_bar().mouse_filter = Control.MOUSE_FILTER_IGNORE
-	scroll.get_v_scroll_bar().mouse_filter = Control.MOUSE_FILTER_IGNORE
-	columna.add_child(scroll)
-	var mapa := Control.new()
-	# El árbol completo entra inicialmente en la ventana; el jugador puede
-	# ampliarlo después con Ctrl + rueda.
-	var zoom_inicial := 0.58
-	var tamano_mapa := Vector2(1400, 1080)
-	# El tamaño lógico permanece completo para que el ScrollContainer tenga un
-	# rango real de navegación; la escala solo modifica la representación visual.
-	mapa.custom_minimum_size = tamano_mapa
-	mapa.size = tamano_mapa
-	mapa.scale = Vector2.ONE * zoom_inicial
-	mapa.set_meta("zoom", zoom_inicial)
-	mapa.mouse_filter = Control.MOUSE_FILTER_STOP
-	mapa.set_meta("arrastrando", false)
-	mapa.gui_input.connect(_on_mapa_gui_input.bind(scroll, mapa))
-	scroll.add_child(mapa)
-	var input_router := TiendaInputRouter.new()
-	input_router.scroll = scroll
-	input_router.mapa = mapa
-	panel.add_child(input_router)
-	# Grilla de fases: tres columnas por fila, con conexiones en zigzag.
-	var x1 := 120.0
-	var x2 := 560.0
-	var x3 := 1000.0
-	var y1 := 20.0
-	var y2 := 260.0
-	var y3 := 500.0
-	var y4 := 740.0
-	_conexion(mapa, Vector2(400, 105), Vector2(560, 105))
-	_conexion(mapa, Vector2(840, 105), Vector2(1000, 105))
-	_conexion(mapa, Vector2(1140, 190), Vector2(1140, 245))
-	_conexion(mapa, Vector2(1140, 245), Vector2(260, 245))
-	_conexion(mapa, Vector2(260, 245), Vector2(260, 260))
-	_conexion(mapa, Vector2(400, 345), Vector2(560, 345))
-	_conexion(mapa, Vector2(840, 345), Vector2(1000, 345))
-	_conexion(mapa, Vector2(1140, 430), Vector2(1140, 485))
-	_conexion(mapa, Vector2(1140, 485), Vector2(260, 485))
-	_conexion(mapa, Vector2(260, 485), Vector2(260, 500))
-	_conexion(mapa, Vector2(400, 585), Vector2(560, 585))
-	_conexion(mapa, Vector2(840, 585), Vector2(1000, 585))
-	_conexion(mapa, Vector2(1140, 670), Vector2(1140, 725))
-	_conexion(mapa, Vector2(1140, 725), Vector2(260, 725))
-	_conexion(mapa, Vector2(260, 725), Vector2(260, 740))
-	_conexion(mapa, Vector2(400, 825), Vector2(560, 825))
-	_conexion(mapa, Vector2(840, 825), Vector2(1000, 825))
-	_nodo(mapa, Vector2(x1, y1), "FASE 0  /  BASE 1×1", "Punto de partida. Extrae y transfiere minerales.", null, null)
-	_nodo(mapa, Vector2(x2, y1), "FASE 1  /  SECTOR 1×3", "Calibra una ruta y activa WHILE.", originales["ButtonExpansion1"], originales["ButtonWhile"])
-	_nodo(mapa, Vector2(x3, y1), "FASE 2  /  SECTOR 2×3", "Detecta minerales con IF / ELSE.", originales["ButtonExpansion2"], originales["ButtonIf"])
-	_nodo(mapa, Vector2(x1, y2), "FASE 3  /  CICLO FOR", "Automatiza ciclos de recolección.", originales["ButtonExpansion3"], originales["ButtonFor"])
-	_nodo(mapa, Vector2(x2, y2), "FASE 4  /  SECTOR 3×3", "Expande el terreno y habilita variables.", originales["ButtonVariables"], null)
-	_nodo(mapa, Vector2(x3, y2), "FASE 5  /  TELEMETRÍA", "Consulta el tamaño del sector en tiempo real.", originales.get("ButtonTelemetria"), null)
-	_nodo(mapa, Vector2(x1, y3), "FASE 6  /  SECTOR 4×3", "Desbloquea listas y navegación dinámica.", originales.get("ButtonSector4x3"), null)
-	_nodo(mapa, Vector2(x2, y3), "FASE 7  /  SECTOR 4×4", "Desbloquea funciones propias con def.", originales.get("ButtonSector4x4"), null)
-	_nodo(mapa, Vector2(x3, y3), "FASE 7.5  /  SECTOR 5×4", "Funciones con parámetros personalizados.", originales.get("ButtonSector5x4"), null)
-	_nodo(mapa, Vector2(x2, y4), "FASE 8  /  SECTOR 5×5", "Barrido bidimensional por columnas.", originales.get("ButtonSector5x5"), null)
-	_nodo(mapa, Vector2(x3, y4), "FASE 8.5  /  PROTOCOLO MAESTRO", "Barrido continuo y descarga autónoma.", originales.get("ButtonProtocoloMaestro"), null)
-	_nodo(mapa, Vector2(x1, y4), "OPCIONAL  /  MINERÍA RÁPIDA", "Reduce el tiempo de extracción a 1 segundo.", originales["ButtonMineria"], null)
-	# Aplicar la escala después de construir todos los hijos: los Containers de
-	# Godot pueden reajustar el tamaño de un Control durante la construcción.
-	mapa.pivot_offset = Vector2.ZERO
-	mapa.scale = Vector2.ONE * zoom_inicial
-	mapa.custom_minimum_size = tamano_mapa
-	mapa.size = tamano_mapa
+
+	destino.columns = 1
+	destino.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	for child in destino.get_children():
+		destino.remove_child(child)
+		child.queue_free()
+
+	var raiz := VBoxContainer.new()
+	raiz.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	raiz.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	raiz.add_theme_constant_override("separation", 10)
+	destino.add_child(raiz)
+
+	# 1. Barra superior de 3 pestañas estilo CodeMarket
+	var barra_tabs := HBoxContainer.new()
+	barra_tabs.alignment = BoxContainer.ALIGNMENT_CENTER
+	barra_tabs.add_theme_constant_override("separation", 12)
+	raiz.add_child(barra_tabs)
+
+	for tab_raw in TABS:
+		var tab_nombre: String = str(tab_raw)
+		var btn_tab := Button.new()
+		btn_tab.text = tab_nombre
+		btn_tab.custom_minimum_size = Vector2(150, 36)
+		btn_tab.focus_mode = Control.FOCUS_NONE
+		btn_tab.add_theme_font_size_override("font_size", 15)
+		btn_tab.add_theme_color_override("font_color", TEXT)
+		btn_tab.add_theme_color_override("font_hover_color", Color.WHITE)
+		var es_activa: bool = (tab_nombre == tab_actual)
+		var bg_tab: Color = GREEN_DARK if es_activa else TAB_INACTIVE
+		var border_tab: Color = GREEN_BRIGHT if es_activa else GRAY_BORDER
+		btn_tab.add_theme_stylebox_override("normal", _estilo(bg_tab, border_tab, 2, 8, 2))
+		btn_tab.add_theme_stylebox_override("hover", _estilo(bg_tab.lightened(0.08), border_tab, 2, 8, 2))
+		btn_tab.add_theme_stylebox_override("pressed", _estilo(bg_tab.darkened(0.08), border_tab, 2, 8, 0))
+		btn_tab.pressed.connect(func():
+			on_tab_selected.call(tab_nombre)
+		)
+		barra_tabs.add_child(btn_tab)
+
+	# 2. Lienzo del árbol de nodos
+	var marco_arbol := PanelContainer.new()
+	marco_arbol.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	marco_arbol.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	marco_arbol.custom_minimum_size = Vector2(0, 320)
+	marco_arbol.add_theme_stylebox_override("panel", _estilo(CANVAS_BG, GRAY_BORDER, 2, 12, 0))
+	raiz.add_child(marco_arbol)
+
+	var scroll_arbol := ScrollContainer.new()
+	scroll_arbol.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll_arbol.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	marco_arbol.add_child(scroll_arbol)
+
+	var lienzo := Control.new()
+	lienzo.custom_minimum_size = Vector2(870, 305)
+	scroll_arbol.add_child(lienzo)
+
+	var nodos_tab: Array = ARBOL_TABS.get(tab_actual, [])
+	var pos_por_id: Dictionary = {}
+	for n_raw in nodos_tab:
+		var n: Dictionary = n_raw
+		pos_por_id[str(n["id"])] = n["pos"]
+
+	var tamano_nodo := Vector2(146, 70)
+	# Dibujar líneas conectoras primero (detrás de los nodos)
+	for n_raw in nodos_tab:
+		var n: Dictionary = n_raw
+		var origen: Vector2 = n["pos"] + tamano_nodo * 0.5
+		var hijos: Array = n.get("hijos", [])
+		for hijo_raw in hijos:
+			var hijo_id: String = str(hijo_raw)
+			if pos_por_id.has(hijo_id):
+				var fin: Vector2 = pos_por_id[hijo_id] + tamano_nodo * 0.5
+				var linea := Line2D.new()
+				linea.points = PackedVector2Array([origen, fin])
+				linea.width = 3.0
+				var info_hijo: Dictionary = estados_items.get(hijo_id, {})
+				linea.default_color = GREEN if bool(info_hijo.get("unlocked", false)) else GRAY_BORDER
+				lienzo.add_child(linea)
+
+	# Dibujar nodos compactos (solo texto + estado/costo)
+	var primer_id: String = str(nodos_tab[0]["id"]) if not nodos_tab.is_empty() else ""
+	var id_activo: String = item_seleccionado
+	if not pos_por_id.has(id_activo):
+		id_activo = primer_id
+
+	for n_raw in nodos_tab:
+		var n: Dictionary = n_raw
+		var item_id: String = str(n["id"])
+		var info: Dictionary = estados_items.get(item_id, {
+			"title": str(n["nombre"]),
+			"desc": "Punto de partida del robot Spid.",
+			"unlocked": true,
+			"prereq": true,
+			"cost": 0,
+			"reason": "Inicial"
+		})
+		var desbloqueado: bool = bool(info.get("unlocked", false))
+		var prereq: bool = bool(info.get("prereq", false))
+		var costo: int = int(info.get("cost", 0))
+		var es_seleccionado: bool = (item_id == id_activo)
+
+		var card_bg: Color = CARD_LOCKED
+		var borde_color: Color = GRAY_DARK_BORDER
+		var estado_texto: String = "Bloqueado"
+		var estado_bg: Color = Color("181F28")
+		var estado_fg: Color = TEXT_MUTED
+
+		if desbloqueado:
+			card_bg = CARD_BOUGHT
+			borde_color = GREEN
+			estado_texto = "Comprado"
+			estado_bg = Color("223C2A")
+			estado_fg = GREEN_BRIGHT
+		elif prereq and costo > 0:
+			if minerales_nave >= costo:
+				card_bg = CARD_READY
+				borde_color = Color("CBD0D2")
+				estado_texto = "%d Min." % costo
+				estado_bg = Color("37404C")
+				estado_fg = TEXT
+			else:
+				card_bg = CARD_READY_WAIT
+				borde_color = GRAY_LIGHT
+				estado_texto = "%d Min." % costo
+				estado_bg = Color("2A313B")
+				estado_fg = TEXT_MUTED
+		elif costo == 0 and not desbloqueado:
+			estado_texto = str(info.get("reason", "Por misión"))
+
+		if es_seleccionado:
+			borde_color = TEXT
+
+		var tarjeta := PanelContainer.new()
+		tarjeta.position = n["pos"]
+		tarjeta.custom_minimum_size = tamano_nodo
+		tarjeta.size = tamano_nodo
+		tarjeta.add_theme_stylebox_override("panel", _estilo(card_bg, borde_color, 3 if es_seleccionado else 2, 10, 3))
+		lienzo.add_child(tarjeta)
+
+		var btn_nodo := Button.new()
+		btn_nodo.flat = true
+		btn_nodo.focus_mode = Control.FOCUS_NONE
+		btn_nodo.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+		btn_nodo.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		btn_nodo.pressed.connect(func():
+			on_item_selected.call(item_id)
+		)
+
+		var vbox_n := VBoxContainer.new()
+		vbox_n.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		vbox_n.alignment = BoxContainer.ALIGNMENT_CENTER
+		vbox_n.add_theme_constant_override("separation", 4)
+		tarjeta.add_child(vbox_n)
+
+		var lbl_nom := Label.new()
+		lbl_nom.text = str(n["nombre"])
+		lbl_nom.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		lbl_nom.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		lbl_nom.add_theme_font_size_override("font_size", 13)
+		lbl_nom.add_theme_color_override("font_color", TEXT)
+		lbl_nom.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		vbox_n.add_child(lbl_nom)
+
+		var badge := PanelContainer.new()
+		badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		badge.add_theme_stylebox_override("panel", _estilo(estado_bg, Color(0, 0, 0, 0), 0, 6, 0))
+		var lbl_est := Label.new()
+		lbl_est.text = estado_texto
+		lbl_est.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		lbl_est.add_theme_font_size_override("font_size", 11)
+		lbl_est.add_theme_color_override("font_color", estado_fg)
+		lbl_est.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		badge.add_child(lbl_est)
+		vbox_n.add_child(badge)
+
+		tarjeta.add_child(btn_nodo)
+
+	# 3. Panel inferior de detalle + botón de compra (estilo CodeMarket)
+	var info_sel: Dictionary = estados_items.get(id_activo, {
+		"title": "Base 1×1",
+		"desc": "Punto de partida del robot Spid. Mina y transfiere minerales a la nave.",
+		"unlocked": true,
+		"prereq": true,
+		"cost": 0,
+		"reason": "Inicial"
+	})
+
+	var panel_det := PanelContainer.new()
+	panel_det.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	panel_det.custom_minimum_size = Vector2(0, 96)
+	panel_det.add_theme_stylebox_override("panel", _estilo(DETAIL_BG, GRAY_BORDER, 2, 12, 2))
+	raiz.add_child(panel_det)
+
+	var hbox_det := HBoxContainer.new()
+	hbox_det.add_theme_constant_override("separation", 18)
+	panel_det.add_child(hbox_det)
+
+	var vbox_txt := VBoxContainer.new()
+	vbox_txt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	vbox_txt.add_theme_constant_override("separation", 4)
+	hbox_det.add_child(vbox_txt)
+
+	var lbl_t := Label.new()
+	lbl_t.text = str(info_sel.get("title", id_activo))
+	lbl_t.add_theme_font_size_override("font_size", 18)
+	lbl_t.add_theme_color_override("font_color", TEXT)
+	vbox_txt.add_child(lbl_t)
+
+	var lbl_d := Label.new()
+	lbl_d.text = str(info_sel.get("desc", ""))
+	lbl_d.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	lbl_d.add_theme_font_size_override("font_size", 13)
+	lbl_d.add_theme_color_override("font_color", TEXT_MUTED)
+	vbox_txt.add_child(lbl_d)
+
+	var sel_unlocked: bool = bool(info_sel.get("unlocked", false))
+	var sel_prereq: bool = bool(info_sel.get("prereq", false))
+	var sel_cost: int = int(info_sel.get("cost", 0))
+	var sel_reason: String = str(info_sel.get("reason", "Bloqueado"))
+	var sel_fn: Callable = info_sel.get("fn", Callable())
+
+	var btn_comprar := Button.new()
+	btn_comprar.custom_minimum_size = Vector2(220, 52)
+	btn_comprar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	btn_comprar.focus_mode = Control.FOCUS_NONE
+	btn_comprar.add_theme_font_size_override("font_size", 15)
+	btn_comprar.add_theme_color_override("font_color", TEXT)
+	btn_comprar.add_theme_color_override("font_disabled_color", TEXT_MUTED)
+
+	if sel_unlocked:
+		btn_comprar.text = "Comprado"
+		btn_comprar.disabled = true
+		btn_comprar.add_theme_stylebox_override("disabled", _estilo(CARD_BOUGHT, GREEN, 2, 10, 0))
+	elif not sel_prereq or sel_cost == 0:
+		btn_comprar.text = sel_reason
+		btn_comprar.disabled = true
+		btn_comprar.add_theme_stylebox_override("disabled", _estilo(TAB_INACTIVE, GRAY_BORDER, 2, 10, 0))
+	elif minerales_nave >= sel_cost and sel_fn.is_valid():
+		btn_comprar.text = "Comprar · %d Min." % sel_cost
+		btn_comprar.add_theme_stylebox_override("normal", _estilo(GREEN, GREEN_BRIGHT, 2, 10, 2))
+		btn_comprar.add_theme_stylebox_override("hover", _estilo(GREEN_BRIGHT, Color.WHITE, 2, 10, 2))
+		btn_comprar.add_theme_stylebox_override("pressed", _estilo(GREEN.darkened(0.1), GREEN_BRIGHT, 2, 10, 0))
+		btn_comprar.pressed.connect(func():
+			sel_fn.call()
+			on_refresh.call()
+		)
+	else:
+		btn_comprar.text = "Requiere %d Min." % sel_cost
+		btn_comprar.disabled = true
+		btn_comprar.add_theme_stylebox_override("disabled", _estilo(TAB_INACTIVE, GRAY_BORDER, 2, 10, 0))
+
+	hbox_det.add_child(btn_comprar)
 
 
-static func _etapa(destino: Control, titulo: String, detalle: String, compra: Button, conocimiento: Button, _color: Color) -> void:
-	var tarjeta := PanelContainer.new()
-	tarjeta.add_theme_stylebox_override("panel", _estilo(SURFACE, GREEN_DARK, 3, 14, 7))
-	destino.add_child(tarjeta)
-	var fila := HBoxContainer.new()
-	fila.add_theme_constant_override("separation", 24)
-	tarjeta.add_child(fila)
-	var contenido := VBoxContainer.new()
-	contenido.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	contenido.add_theme_constant_override("separation", 10)
-	fila.add_child(contenido)
-	_texto(contenido, titulo, 20, GREEN)
-	_texto(contenido, detalle, 16, TEXT)
-	if conocimiento != null:
-		conocimiento.reparent(contenido)
-		conocimiento.flat = true
-		conocimiento.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		conocimiento.focus_mode = Control.FOCUS_NONE
-		conocimiento.alignment = HORIZONTAL_ALIGNMENT_LEFT
-		conocimiento.add_theme_color_override("font_color", TEXT)
-		conocimiento.add_theme_color_override("font_outline_color", SHADOW)
-		conocimiento.add_theme_constant_override("outline_size", 3)
-		conocimiento.add_theme_font_size_override("font_size", 14)
-		conocimiento.add_theme_stylebox_override("normal", _estilo(BG, GREEN_DARK, 2, 10, 4))
-		conocimiento.show()
-	if compra != null:
-		compra.reparent(fila)
-		compra.custom_minimum_size = Vector2(280, 76)
-		compra.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		compra.add_theme_font_size_override("font_size", 17)
-		compra.add_theme_color_override("font_color", TEXT)
-		compra.add_theme_color_override("font_hover_color", TEXT)
-		compra.add_theme_color_override("font_pressed_color", TEXT)
-		compra.add_theme_color_override("font_disabled_color", Color("CBD0D2"))
-		compra.add_theme_color_override("font_outline_color", SHADOW)
-		compra.add_theme_constant_override("outline_size", 3)
-		compra.add_theme_stylebox_override("normal", _estilo(GREEN, GREEN_DARK, 3, 14, 6))
-		compra.add_theme_stylebox_override("hover", _estilo(Color("A1D6A6"), GREEN_DARK, 3, 14, 6))
-		compra.add_theme_stylebox_override("pressed", _estilo(GREEN_DARK, GREEN_DARK, 3, 14, 2))
-		compra.add_theme_stylebox_override("disabled", _estilo(SURFACE, PANEL, 3, 14, 4))
-		compra.show()
-
-
-static func _nodo(mapa: Control, posicion: Vector2, titulo: String, detalle: String, compra: Button, conocimiento: Button) -> void:
-	var tarjeta := PanelContainer.new()
-	tarjeta.position = posicion
-	tarjeta.custom_minimum_size = Vector2(280, 170)
-	tarjeta.size = Vector2(280, 170)
-	tarjeta.add_theme_stylebox_override("panel", _estilo(SURFACE, GREEN_DARK, 3, 14, 7))
-	mapa.add_child(tarjeta)
-	tarjeta.z_index = 1
-	var contenido := VBoxContainer.new()
-	contenido.add_theme_constant_override("separation", 6)
-	tarjeta.add_child(contenido)
-	_texto(contenido, titulo, 15, GREEN)
-	var descripcion := Label.new()
-	descripcion.text = detalle
-	descripcion.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	descripcion.custom_minimum_size = Vector2(0, 42)
-	descripcion.add_theme_font_size_override("font_size", 14)
-	descripcion.add_theme_color_override("font_color", TEXT)
-	descripcion.add_theme_color_override("font_outline_color", SHADOW)
-	descripcion.add_theme_constant_override("outline_size", 2)
-	contenido.add_child(descripcion)
-	if conocimiento != null:
-		conocimiento.reparent(contenido)
-		conocimiento.flat = true
-		conocimiento.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		conocimiento.focus_mode = Control.FOCUS_NONE
-		conocimiento.add_theme_font_size_override("font_size", 13)
-		conocimiento.add_theme_color_override("font_color", TEXT)
-		conocimiento.show()
-	if compra != null:
-		compra.reparent(contenido)
-		compra.focus_mode = Control.FOCUS_NONE
-		compra.custom_minimum_size = Vector2(0, 48)
-		compra.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		compra.add_theme_font_size_override("font_size", 14)
-		compra.show()
-
-
-static func _conexion(mapa: Control, inicio: Vector2, fin: Vector2) -> void:
-	var linea := Line2D.new()
-	linea.points = PackedVector2Array([inicio, fin])
-	linea.width = 5.0
-	linea.default_color = GREEN_DARK
-	linea.z_index = 0
-	mapa.add_child(linea)
-
-
-static func _on_mapa_gui_input(event: InputEvent, scroll: ScrollContainer, mapa: Control) -> void:
-	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
-		mapa.set_meta("arrastrando", event.pressed)
-		scroll.accept_event()
-	elif event is InputEventMouseMotion and bool(mapa.get_meta("arrastrando", false)):
-		scroll.scroll_horizontal = maxi(0, scroll.scroll_horizontal - int(event.relative.x))
-		scroll.scroll_vertical = maxi(0, scroll.scroll_vertical - int(event.relative.y))
-		scroll.accept_event()
-
-
-static func _texto(destino: Control, contenido: String, tamano: int, color: Color) -> void:
-	var label := Label.new()
-	label.text = contenido
-	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	label.add_theme_font_size_override("font_size", tamano)
-	label.add_theme_color_override("font_color", color)
-	label.add_theme_color_override("font_outline_color", SHADOW)
-	label.add_theme_constant_override("outline_size", 3)
-	destino.add_child(label)
-
-
-static func _estilo(fondo: Color, borde: Color, borde_ancho: int = 2, radio: int = 12, sombra: int = 0) -> StyleBoxFlat:
+static func _estilo(fondo: Color, borde: Color, borde_ancho: int = 2, radio: int = 10, padding: int = 4) -> StyleBoxFlat:
 	var estilo := StyleBoxFlat.new()
 	estilo.bg_color = fondo
 	estilo.border_color = borde
 	estilo.set_border_width_all(borde_ancho)
 	estilo.set_corner_radius_all(radio)
-	estilo.shadow_color = SHADOW
-	estilo.shadow_size = sombra
-	estilo.shadow_offset = Vector2(0, 5)
-	estilo.content_margin_left = 22
-	estilo.content_margin_right = 22
-	estilo.content_margin_top = 18
-	estilo.content_margin_bottom = 18
+	estilo.content_margin_left = 10 + padding
+	estilo.content_margin_right = 10 + padding
+	estilo.content_margin_top = 6 + padding
+	estilo.content_margin_bottom = 6 + padding
 	return estilo
