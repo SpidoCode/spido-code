@@ -283,9 +283,9 @@ func tamano_mundo() -> int:
 static func nivel_taladro_requerido(tipo: String) -> int:
 	match tipo.strip_edges().to_lower():
 		"morado":
-			return 2
+			return 1
 		"azul":
-			return 3
+			return 2
 		_:
 			return 0
 
@@ -328,12 +328,13 @@ func minar() -> Dictionary:
 			var tipo_m: String = str(nodo_mineral.get_meta("tipo_mineral", "verde"))
 			var nivel_req: int = nivel_taladro_requerido(tipo_m)
 			if nivel_taladro < nivel_req:
-				print("Taladro Nv. %d insuficiente para mineral %s (requiere Nv. %d)." % [nivel_taladro, tipo_m, nivel_req])
+				print("Potencia de Taladro Nv. %d insuficiente para mineral %s (requiere Nv. %d)." % [nivel_taladro, tipo_m, nivel_req])
 				minado_bloqueado_taladro.emit(tipo_m, nivel_req, nivel_taladro)
+				await get_tree().create_timer(0.25).timeout
 				return {
 					"ok": true,
 					"error_type": "",
-					"message": "Mineral %s requiere Taladro Nv. %d." % [tipo_m, nivel_req],
+					"message": "Mineral %s requiere Potencia de Taladro Nv. %d." % [tipo_m, nivel_req],
 					"minerals_collected": 0,
 					"steps_completed": 0
 				}

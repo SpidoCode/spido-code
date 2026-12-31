@@ -61,6 +61,13 @@ func ejecutar() -> void:
 	_verificar(int(hw_guardado.get("spid_capacity", 0)) == 1 and int(hw_guardado.get("ship_capacity", 0)) == 1 and int(hw_guardado.get("refinery_mult", 0)) == 1, "hardware_upgrades persiste todos los niveles")
 	_verificar(guardado.get("minerals_by_color", {}).get("morado", -1) == 40, "minerals_by_color persiste el inventario por color")
 
+	# 4. Verificar separación Potencia de Taladro vs Velocidad de Taladro
+	ui._comprar_hardware("drill_tier")
+	ui._comprar_hardware("drill_speed")
+	var hw_taladro: Dictionary = ui.get_progress_state().get("hardware_upgrades", {})
+	_verificar(int(hw_taladro.get("drill_tier", 0)) == 1 and int(hw_taladro.get("drill_speed", 0)) == 1, "drill_tier y drill_speed se compran y persisten por separado")
+	_verificar(int(ui.nave_colores["verde"]) == 75, "descuenta 25 verdes de Potencia Nv.1 y 15 verdes de Velocidad Nv.1")
+
 	# Limpieza de memoria para evitar leaked instances
 	for c in grid.get_children():
 		c.free()

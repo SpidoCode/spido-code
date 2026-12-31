@@ -204,7 +204,7 @@ func ejecutar_suite() -> void:
 	_verificar(r_col.get("success", false) and comandos == [{"cmd": "este", "steps": 1}], "spid.tipo_mineral(), puede_minar() y contadores por color en nave evaluables")
 
 	var spid_script = load("res://script/spid.gd")
-	_verificar(spid_script.nivel_taladro_requerido("verde") == 0 and spid_script.nivel_taladro_requerido("morado") == 2 and spid_script.nivel_taladro_requerido("azul") == 3, "requisitos de nivel de taladro por color (0/2/3)")
+	_verificar(spid_script.nivel_taladro_requerido("verde") == 0 and spid_script.nivel_taladro_requerido("morado") == 1 and spid_script.nivel_taladro_requerido("azul") == 2, "requisitos de potencia de taladro por color (0/1/2)")
 
 	gestor.desbloquear_sintaxis("tamano_mundo")
 	_verificar(gestor.validar_codigo("for i in range(3):\n    break"), "break permitido al desbloquear 'tamano_mundo'")

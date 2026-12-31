@@ -47,14 +47,18 @@ func _on_viewport_actualizado() -> void:
 		panel.position = posicion_visible
 
 
-func mostrar_mensaje(texto: String, tipo: String = "objetivo", duracion: float = 7.0) -> void:
+func mostrar_mensaje(texto: String, tipo: String = "objetivo", duracion: float = 7.0, forzar_apertura: bool = false) -> void:
 	if mensajes_bloqueados:
 		mensaje_pendiente = {
 			"texto": texto,
 			"tipo": tipo,
-			"duracion": duracion
+			"duracion": duracion,
+			"forzar_apertura": forzar_apertura
 		}
 		return
+
+	if forzar_apertura and cerrado_por_jugador:
+		cerrado_por_jugador = false
 
 	version_mensaje += 1
 	var mi_version := version_mensaje
@@ -124,7 +128,8 @@ func desbloquear_mensajes() -> void:
 		"mostrar_mensaje",
 		str(pendiente.get("texto", "")),
 		str(pendiente.get("tipo", "objetivo")),
-		float(pendiente.get("duracion", 7.0))
+		float(pendiente.get("duracion", 7.0)),
+		bool(pendiente.get("forzar_apertura", false))
 	)
 
 

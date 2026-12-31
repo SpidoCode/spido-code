@@ -84,6 +84,7 @@ func _ready():
 	var interfaz := get_node_or_null("CanvasLayer")
 	if interfaz != null:
 		interfaz.aplicar_progreso(progreso)
+	garantizar_vetas_minables()
 
 func _on_veta_lineal_solicitada(_indice: int) -> void:
 	asegurar_minerales_por_columnas()
@@ -383,6 +384,8 @@ func asegurar_minerales_por_columnas() -> void:
 					minerales_por_columna[col_x] = []
 				minerales_por_columna[col_x].append(elegida)
 
+	garantizar_vetas_minables()
+
 func generar_minerales_iniciales():
 	# Si el radio es 0 (solo 1 casilla), solo hacemos aparecer 1 mineral
 	if radio_mapa_desbloqueado == 0:
@@ -392,42 +395,120 @@ func generar_minerales_iniciales():
 
 	asegurar_minerales_por_columnas()
 
+const INFO_MINERALES := {
+	"verde": {"valor": 1, "tipo": "verde", "color": Color(0.023529412, 0.8980392, 0.1764706, 1)},
+	"morado": {"valor": 1, "tipo": "morado", "color": Color(0.62, 0.22, 0.92, 1)},
+	"azul": {"valor": 1, "tipo": "azul", "color": Color(0.15, 0.55, 1.0, 1)}
+}
+
+
+static func _nivel_taladro_requerido(tipo: String) -> int:
+	match tipo.strip_edges().to_lower():
+		"morado":
+			return 1
+		"azul":
+			return 2
+		_:
+			return 0
+
+
+func _obtener_nivel_taladro_actual() -> int:
+	if grid_map == null:
+		return 0
+	var spid := grid_map.get_node_or_null("Spid")
+	if spid != null and "nivel_taladro" in spid:
+		return int(spid.get("nivel_taladro"))
+	return 0
+
+
+func _max_vetas_bloqueadas() -> int:
+	if max_minerales >= 8:
+		return 2
+	return 1
+
+
+func _contar_estado_minerales(nivel_taladro: int) -> Dictionary:
+	var minables: Array[Node3D] = []
+	var bloqueados: Array[Node3D] = []
+	for mineral in get_tree().get_nodes_in_group("minerales"):
+		var objeto := mineral.get_parent() as Node3D
+		if objeto == null or objeto.get_parent() != self or objeto.is_queued_for_deletion():
+			continue
+		var tipo_m := str(objeto.get_meta("tipo_mineral", "verde"))
+		if nivel_taladro >= _nivel_taladro_requerido(tipo_m):
+			minables.append(objeto)
+		else:
+			bloqueados.append(objeto)
+	return {"minables": minables, "bloqueados": bloqueados}
+
+
+func garantizar_vetas_minables() -> void:
+	if radio_mapa_desbloqueado <= 0 or grid_map == null:
+		return
+	var nivel_taladro := _obtener_nivel_taladro_actual()
+	var estado := _contar_estado_minerales(nivel_taladro)
+	var minables: Array[Node3D] = estado["minables"]
+	var bloqueados: Array[Node3D] = estado["bloqueados"]
+	var max_bloq := _max_vetas_bloqueadas()
+
+	# Si todas las vetas activas están bloqueadas o exceden el máximo permitido,
+	# convierte las sobrantes en mineral verde para evitar cualquier soft-lock.
+	while not bloqueados.is_empty() and (minables.is_empty() or bloqueados.size() > max_bloq):
+		var nodo_a_convertir: Node3D = bloqueados.pop_back()
+		_aplicar_apariencia_mineral(nodo_a_convertir, INFO_MINERALES["verde"])
+		minables.append(nodo_a_convertir)
+
+
 func _elegir_tipo_mineral() -> Dictionary:
 	# En la base inicial (1x1) o en las primeras 3 misiones del corredor, usar siempre mineral común (1).
 	if radio_mapa_desbloqueado <= 0 or (
 		MissionService != null and MissionService.objective_id in ["recolectar_primer_mineral", "ruta_calibracion", "trabajo_continuo", "cuota_suministro"]
 	):
-		return {"valor": 1, "tipo": "verde", "color": Color(0.023529412, 0.8980392, 0.1764706, 1)}
+		return INFO_MINERALES["verde"]
 
+	var tipo_elegido := "verde"
 	var r := randf()
 	if radio_mapa_desbloqueado <= 2:
 		# Sectores 1x3 y 2x3: 80% verde, 20% morado
-		if r < 0.80:
-			return {"valor": 1, "tipo": "verde", "color": Color(0.023529412, 0.8980392, 0.1764706, 1)}
-		return {"valor": 1, "tipo": "morado", "color": Color(0.62, 0.22, 0.92, 1)}
-
-	if radio_mapa_desbloqueado <= 5:
+		tipo_elegido = "verde" if r < 0.80 else "morado"
+	elif radio_mapa_desbloqueado <= 5:
 		# Sectores 3x3, 4x3, 4x4: 55% verde, 30% morado, 15% azul
 		if r < 0.55:
-			return {"valor": 1, "tipo": "verde", "color": Color(0.023529412, 0.8980392, 0.1764706, 1)}
-		if r < 0.85:
-			return {"valor": 1, "tipo": "morado", "color": Color(0.62, 0.22, 0.92, 1)}
-		return {"valor": 1, "tipo": "azul", "color": Color(0.15, 0.55, 1.0, 1)}
-
-	if radio_mapa_desbloqueado >= 8:
+			tipo_elegido = "verde"
+		elif r < 0.85:
+			tipo_elegido = "morado"
+		else:
+			tipo_elegido = "azul"
+	elif radio_mapa_desbloqueado >= 8:
 		# Sectores gigantes (6x6, 8x8): 35% verde, 35% morado, 30% azul
 		if r < 0.35:
-			return {"valor": 1, "tipo": "verde", "color": Color(0.023529412, 0.8980392, 0.1764706, 1)}
-		if r < 0.70:
-			return {"valor": 1, "tipo": "morado", "color": Color(0.62, 0.22, 0.92, 1)}
-		return {"valor": 1, "tipo": "azul", "color": Color(0.15, 0.55, 1.0, 1)}
+			tipo_elegido = "verde"
+		elif r < 0.70:
+			tipo_elegido = "morado"
+		else:
+			tipo_elegido = "azul"
+	else:
+		# Sectores grandes (5x4, 5x5): 40% verde, 35% morado, 25% azul
+		if r < 0.40:
+			tipo_elegido = "verde"
+		elif r < 0.75:
+			tipo_elegido = "morado"
+		else:
+			tipo_elegido = "azul"
 
-	# Sectores grandes (5x4, 5x5): 40% verde, 35% morado, 25% azul
-	if r < 0.40:
-		return {"valor": 1, "tipo": "verde", "color": Color(0.023529412, 0.8980392, 0.1764706, 1)}
-	if r < 0.75:
-		return {"valor": 1, "tipo": "morado", "color": Color(0.62, 0.22, 0.92, 1)}
-	return {"valor": 1, "tipo": "azul", "color": Color(0.15, 0.55, 1.0, 1)}
+	var nivel_taladro := _obtener_nivel_taladro_actual()
+	if nivel_taladro < _nivel_taladro_requerido(tipo_elegido):
+		var estado := _contar_estado_minerales(nivel_taladro)
+		var minables_activos: int = estado["minables"].size()
+		var bloqueados_activos: int = estado["bloqueados"].size()
+		# Garantiza al menos 1 veta minable y limita las bloqueadas para que nunca trabe el mapa.
+		if minables_activos == 0 or bloqueados_activos >= _max_vetas_bloqueadas():
+			if nivel_taladro >= 1:
+				tipo_elegido = "morado" if randf() < 0.40 else "verde"
+			else:
+				tipo_elegido = "verde"
+
+	return INFO_MINERALES[tipo_elegido]
 
 
 func _aplicar_apariencia_mineral(nodo_mineral: Node, info: Dictionary) -> void:
@@ -449,11 +530,11 @@ func instanciar_mineral_en_casilla(casilla: Vector3i, valor_forzado: int = 0) ->
 	nuevo_mineral.position = to_local(centro_global + Vector3(0, -0.4, 0.3))
 	var info := _elegir_tipo_mineral()
 	if valor_forzado == 1:
-		info = {"valor": 1, "tipo": "verde", "color": Color(0.023529412, 0.8980392, 0.1764706, 1)}
+		info = INFO_MINERALES["verde"]
 	elif valor_forzado == 3:
-		info = {"valor": 1, "tipo": "morado", "color": Color(0.62, 0.22, 0.92, 1)}
+		info = INFO_MINERALES["morado"]
 	elif valor_forzado == 5:
-		info = {"valor": 1, "tipo": "azul", "color": Color(0.15, 0.55, 1.0, 1)}
+		info = INFO_MINERALES["azul"]
 	_aplicar_apariencia_mineral(nuevo_mineral, info)
 	add_child(nuevo_mineral)
 

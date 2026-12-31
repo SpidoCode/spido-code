@@ -84,6 +84,7 @@ var CAPACIDAD_NAVE : int = 100
 var multiplicador_refinado : float = 1.0
 
 var hardware_niveles: Dictionary = {
+	"drill_tier": 0,
 	"drill_speed": 0,
 	"move_speed": 0,
 	"spid_capacity": 0,
@@ -92,19 +93,30 @@ var hardware_niveles: Dictionary = {
 }
 
 const HARDWARE_CONFIG := {
+	"drill_tier": {
+		"item_id": "HW_DRILL_TIER",
+		"titulo": "POTENCIA DE TALADRO",
+		"valores": ["Verdes", "Verdes y Morados", "Verdes, Morados y Azules"],
+		"costos": [25, 65],
+		"costos_colores": [
+			{"verde": 25},
+			{"verde": 50, "morado": 15}
+		],
+		"desc": "Minerales compatibles: %s. Nv. 1 habilita Morados; Nv. 2 habilita Azules."
+	},
 	"drill_speed": {
 		"item_id": "MINERIA_RAPIDA",
-		"titulo": "TALADRO DE PRECISIÓN",
-		"valores": [3.0, 1.5, 1.0, 0.6, 0.35, 0.2],
-		"costos": [15, 30, 57, 135, 288],
+		"titulo": "VELOCIDAD DE TALADRO",
+		"valores": [3.0, 2.4, 1.85, 1.35, 0.85, 0.45],
+		"costos": [15, 40, 85, 170, 320],
 		"costos_colores": [
 			{"verde": 15},
-			{"verde": 30},
-			{"verde": 45, "morado": 12},
-			{"verde": 90, "morado": 35, "azul": 10},
-			{"verde": 180, "morado": 80, "azul": 28}
+			{"verde": 30, "morado": 10},
+			{"verde": 60, "morado": 20, "azul": 5},
+			{"verde": 115, "morado": 45, "azul": 15},
+			{"verde": 210, "morado": 90, "azul": 35}
 		],
-		"desc": "Reduce el tiempo de extracción (actual: %.2fs). Nv. 2 habilita Morados; Nv. 3 habilita Azules."
+		"desc": "Reduce el tiempo de extracción del taladro (actual: %.2fs)."
 	},
 	"move_speed": {
 		"item_id": "HW_MOVE_SPEED",
@@ -953,6 +965,7 @@ func aplicar_progreso(progress: Dictionary) -> void:
 
 
 func _aplicar_efectos_hardware() -> void:
+	var n_drill_tier: int = clampi(int(hardware_niveles.get("drill_tier", 0)), 0, HARDWARE_CONFIG["drill_tier"]["valores"].size() - 1)
 	var n_drill: int = clampi(int(hardware_niveles.get("drill_speed", 0)), 0, HARDWARE_CONFIG["drill_speed"]["valores"].size() - 1)
 	var n_move: int = clampi(int(hardware_niveles.get("move_speed", 0)), 0, HARDWARE_CONFIG["move_speed"]["valores"].size() - 1)
 	var n_spid: int = clampi(int(hardware_niveles.get("spid_capacity", 0)), 0, HARDWARE_CONFIG["spid_capacity"]["valores"].size() - 1)
@@ -967,17 +980,28 @@ func _aplicar_efectos_hardware() -> void:
 	if mi_spid != null:
 		mi_spid.tiempo_minado = float(HARDWARE_CONFIG["drill_speed"]["valores"][n_drill])
 		if "nivel_taladro" in mi_spid:
-			mi_spid.nivel_taladro = n_drill
+			mi_spid.nivel_taladro = n_drill_tier
 		if "tiempo_paso" in mi_spid:
 			mi_spid.tiempo_paso = float(HARDWARE_CONFIG["move_speed"]["valores"][n_move])
 
 
+var _ultimo_aviso_taladro_msec: int = 0
+
+
 func _on_minado_bloqueado_taladro(tipo_m: String, nivel_req: int, _nivel_actual: int) -> void:
+	var mundo_node := get_parent()
+	if mundo_node != null and mundo_node.has_method("garantizar_vetas_minables"):
+		mundo_node.garantizar_vetas_minables()
+	var ahora := Time.get_ticks_msec()
+	if _ultimo_aviso_taladro_msec > 0 and (ahora - _ultimo_aviso_taladro_msec) < 5000:
+		return
+	_ultimo_aviso_taladro_msec = ahora
 	if transmision_ada != null:
 		transmision_ada.mostrar_mensaje(
-			"Taladro insuficiente para mineral %s. Requiere Taladro Nv. %d en Hardware; mientras tanto puedes filtrarlo con spid.tipo_mineral()." % [tipo_m, nivel_req],
+			"Potencia de Taladro insuficiente para mineral %s. Mejora Potencia de Taladro a Nv. %d en Hardware, o filtra con spid.tipo_mineral()." % [tipo_m, nivel_req],
 			"error",
-			5.5
+			5.5,
+			true
 		)
 
 
