@@ -23,6 +23,7 @@ const PALABRAS_RESERVADAS := [
 	"break", "continue", "return", "len"
 ]
 const MAX_FOR_ITER := 50
+const MAX_CODE_LENGTH := 16000
 const SENSORES_SIN_PARENTESIS := [
 	"spid.hay_mineral", "hay_mineral",
 	"spid.tiene_espacio", "tiene_espacio",
@@ -33,6 +34,7 @@ const SENSORES_SIN_PARENTESIS := [
 	"spid.tamano_mundo", "tamano_mundo",
 	"spid.valor_mineral", "valor_mineral",
 	"spid.tipo_mineral", "tipo_mineral",
+	"spid.puede_minar", "puede_minar",
 	"spid.verdes_en_nave", "verdes_en_nave",
 	"spid.morados_en_nave", "morados_en_nave",
 	"spid.azules_en_nave", "azules_en_nave",
@@ -262,6 +264,7 @@ func _es_expresion_valida(expr: String) -> bool:
 		"spid.en_base()", "en_base()",
 		"spid.valor_mineral()", "valor_mineral()",
 		"spid.tipo_mineral()", "tipo_mineral()",
+		"spid.puede_minar()", "puede_minar()",
 		"spid.verdes_en_nave()", "verdes_en_nave()",
 		"spid.morados_en_nave()", "morados_en_nave()",
 		"spid.azules_en_nave()", "azules_en_nave()",
@@ -439,6 +442,15 @@ func _evaluar_expresion(expr: String, variables_env: Dictionary, resultado: Dict
 			var spid = root.current_scene.find_child("Spid", true, false)
 			if spid != null and spid.has_method("tipo_mineral"):
 				val = spid.tipo_mineral()
+		return {"ok": true, "val": val}
+
+	if limpia_lower in ["spid.puede_minar()", "puede_minar()"]:
+		var val := false
+		var root := Engine.get_main_loop() as SceneTree
+		if root != null and root.current_scene != null:
+			var spid = root.current_scene.find_child("Spid", true, false)
+			if spid != null and spid.has_method("puede_minar"):
+				val = spid.puede_minar()
 		return {"ok": true, "val": val}
 
 	if limpia_lower in ["spid.verdes_en_nave()", "verdes_en_nave()", "spid.morados_en_nave()", "morados_en_nave()", "spid.azules_en_nave()", "azules_en_nave()"]:
@@ -761,6 +773,11 @@ func ejecutar_codigo(
 	if ejecutando:
 		resultado["error_type"] = "ejecucion"
 		resultado["error_message"] = "Ya existe un programa en ejecución."
+		return resultado
+
+	if codigo.length() > MAX_CODE_LENGTH:
+		resultado["error_type"] = "limite_codigo"
+		resultado["error_message"] = "El programa supera el límite máximo de %d caracteres." % MAX_CODE_LENGTH
 		return resultado
 
 	_objective_id_at_start = MissionService.objective_id

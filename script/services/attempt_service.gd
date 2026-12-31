@@ -1,6 +1,7 @@
 extends Node
 
 const RESOURCE := "player_attempts"
+const MAX_FIELD_LENGTH := 64
 
 var http_request: HTTPRequest
 var pending_attempts: Array[Dictionary] = []
@@ -20,8 +21,8 @@ func _on_ejecucion_finalizada(resultado: Dictionary) -> void:
 	if not Supabase.is_authenticated():
 		return
 	var user_id := Supabase.get_current_user_id()
-	var objective_id := str(resultado.get("objective_id", "")).strip_edges()
-	if user_id.is_empty() or objective_id.is_empty():
+	var objective_id := str(resultado.get("objective_id", "")).strip_edges().left(MAX_FIELD_LENGTH)
+	if not Supabase.is_valid_uuid(user_id) or objective_id.is_empty():
 		return
 	pending_attempts.append({
 		"user_id": user_id,
@@ -29,7 +30,7 @@ func _on_ejecucion_finalizada(resultado: Dictionary) -> void:
 		"objective_id": objective_id,
 		"execution_success": bool(resultado.get("success", false)),
 		"objective_completed": bool(resultado.get("objective_completed", false)),
-		"error_type": str(resultado.get("error_type", ""))
+		"error_type": str(resultado.get("error_type", "")).strip_edges().left(MAX_FIELD_LENGTH)
 	})
 	_try_send_next()
 
@@ -42,7 +43,7 @@ func _try_send_next() -> void:
 		return
 	var current_user_id := Supabase.get_current_user_id()
 	var attempt: Dictionary = pending_attempts.pop_front()
-	if current_user_id.is_empty() or attempt.get("user_id", "") != current_user_id:
+	if not Supabase.is_valid_uuid(current_user_id) or attempt.get("user_id", "") != current_user_id:
 		_try_send_next()
 		return
 	var headers := Supabase.get_authenticated_headers(

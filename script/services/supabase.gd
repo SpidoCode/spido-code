@@ -6,10 +6,14 @@ signal signup_succeeded(user: Dictionary, has_session: bool)
 signal signup_failed(message: String)
 signal password_recovery_sent
 signal password_recovery_failed(message: String)
+signal session_refreshed
+signal session_refresh_failed(message: String)
 signal signed_out
 
 const SUPABASE_URL := "https://ulivinilxszdyazignbi.supabase.co"
 const SUPABASE_KEY := "sb_publishable_Nk8m4AZRU1ffH6gJCF45pw_KI-H6-LK"
+const MAX_EMAIL_LENGTH := 254
+const MAX_PASSWORD_LENGTH := 128
 var http_request: HTTPRequest
 var access_token := ""
 var refresh_token := ""
@@ -34,6 +38,10 @@ func _password_recovery_url() -> String:
 func send_password_recovery(email: String) -> bool:
 	if pending_operation != "":
 		return false
+	var clean_email := email.strip_edges()
+	if not is_valid_email(clean_email):
+		password_recovery_failed.emit("Escribe un correo electrónico válido.")
+		return false
 	pending_operation = "password_recovery"
 	var headers := PackedStringArray([
 		"apikey: " + SUPABASE_KEY,
@@ -44,7 +52,7 @@ func send_password_recovery(email: String) -> bool:
 		_password_recovery_url(),
 		headers,
 		HTTPClient.METHOD_POST,
-		JSON.stringify({"email": email})
+		JSON.stringify({"email": clean_email})
 	)
 	if error != OK:
 		pending_operation = ""
@@ -72,8 +80,39 @@ func get_current_user_id() -> String:
 func is_authenticated() -> bool:
 	return not access_token.is_empty() and not current_user.is_empty()
 
+static func is_valid_uuid(value: String) -> bool:
+	var limpio := value.strip_edges()
+	if limpio.length() != 36:
+		return false
+	var regex := RegEx.new()
+	if regex.compile("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$") != OK:
+		return false
+	return regex.search(limpio) != null
+
+static func is_valid_email(email: String) -> bool:
+	var limpio := email.strip_edges()
+	if limpio.is_empty() or limpio.length() > MAX_EMAIL_LENGTH:
+		return false
+	if limpio.contains(" ") or limpio.contains("\n") or limpio.contains("\r") or limpio.contains("\t"):
+		return false
+	var partes := limpio.split("@")
+	if partes.size() != 2:
+		return false
+	var local := partes[0]
+	var dominio := partes[1]
+	if local.is_empty() or dominio.length() < 3 or not dominio.contains("."):
+		return false
+	if dominio.begins_with(".") or dominio.ends_with(".") or dominio.contains(".."):
+		return false
+	return true
+
 func get_rest_url(resource: String) -> String:
-	return SUPABASE_URL + "/rest/v1/" + resource
+	var limpio := resource.strip_edges().trim_prefix("/")
+	var regex := RegEx.new()
+	if regex.compile("^[a-zA-Z0-9_-]+$") != OK or regex.search(limpio) == null:
+		push_error("Recurso REST inválido: " + resource)
+		return ""
+	return SUPABASE_URL + "/rest/v1/" + limpio
 
 func get_authenticated_headers(additional_headers: PackedStringArray = PackedStringArray()) -> PackedStringArray:
 	if not is_authenticated():
@@ -101,12 +140,40 @@ func sign_out() -> void:
 	if error != OK:
 		pending_operation = ""
 
+func refresh_session() -> bool:
+	if pending_operation != "" or refresh_token.is_empty():
+		return false
+	pending_operation = "refresh"
+	var headers := PackedStringArray([
+		"apikey: " + SUPABASE_KEY,
+		"Content-Type: application/json",
+		"Accept: application/json"
+	])
+	var error := http_request.request(
+		SUPABASE_URL + "/auth/v1/token?grant_type=refresh_token",
+		headers,
+		HTTPClient.METHOD_POST,
+		JSON.stringify({"refresh_token": refresh_token})
+	)
+	if error != OK:
+		pending_operation = ""
+		_emit_failure("refresh", "No se pudo renovar la sesión.")
+		return false
+	return true
+
 func _start_auth_request(operation: String, endpoint: String, email: String, password: String) -> bool:
 	if pending_operation != "":
 		return false
+	var clean_email := email.strip_edges()
+	if not is_valid_email(clean_email):
+		_emit_failure(operation, "Correo electrónico inválido.")
+		return false
+	if password.is_empty() or password.length() > MAX_PASSWORD_LENGTH:
+		_emit_failure(operation, "Contraseña inválida.")
+		return false
 	pending_operation = operation
 	var headers := PackedStringArray(["apikey: " + SUPABASE_KEY, "Content-Type: application/json", "Accept: application/json"])
-	var error := http_request.request(endpoint, headers, HTTPClient.METHOD_POST, JSON.stringify({"email": email, "password": password}))
+	var error := http_request.request(endpoint, headers, HTTPClient.METHOD_POST, JSON.stringify({"email": clean_email, "password": password}))
 	if error != OK:
 		pending_operation = ""
 		_emit_failure(operation, "No se pudo iniciar la conexión con Supabase.")
@@ -149,8 +216,19 @@ func _on_request_completed(result: int, response_code: int, _headers: PackedStri
 	var new_access_token := str(data.get("access_token", ""))
 	if not new_access_token.is_empty():
 		access_token = new_access_token
-		refresh_token = str(data.get("refresh_token", ""))
-		current_user = user_data
+		refresh_token = str(data.get("refresh_token", refresh_token))
+		if not user_data.is_empty():
+			current_user = user_data
+	if operation == "refresh":
+		if new_access_token.is_empty():
+			access_token = ""
+			refresh_token = ""
+			current_user = {}
+			session_refresh_failed.emit("La sesión expiró. Vuelve a iniciar sesión.")
+			signed_out.emit()
+		else:
+			session_refreshed.emit()
+		return
 	if operation == "login":
 		login_succeeded.emit(current_user)
 	else:
@@ -168,5 +246,11 @@ func _emit_failure(operation: String, message: String) -> void:
 		login_failed.emit(message)
 	elif operation == "password_recovery":
 		password_recovery_failed.emit(message)
+	elif operation == "refresh":
+		access_token = ""
+		refresh_token = ""
+		current_user = {}
+		session_refresh_failed.emit(message)
+		signed_out.emit()
 	else:
 		signup_failed.emit(message)

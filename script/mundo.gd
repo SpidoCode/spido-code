@@ -401,33 +401,33 @@ func _elegir_tipo_mineral() -> Dictionary:
 
 	var r := randf()
 	if radio_mapa_desbloqueado <= 2:
-		# Sectores 1x3 y 2x3: 80% verde (1), 20% morado (3)
+		# Sectores 1x3 y 2x3: 80% verde, 20% morado
 		if r < 0.80:
 			return {"valor": 1, "tipo": "verde", "color": Color(0.023529412, 0.8980392, 0.1764706, 1)}
-		return {"valor": 3, "tipo": "morado", "color": Color(0.62, 0.22, 0.92, 1)}
+		return {"valor": 1, "tipo": "morado", "color": Color(0.62, 0.22, 0.92, 1)}
 
 	if radio_mapa_desbloqueado <= 5:
-		# Sectores 3x3, 4x3, 4x4: 55% verde (1), 30% morado (3), 15% azul (5)
+		# Sectores 3x3, 4x3, 4x4: 55% verde, 30% morado, 15% azul
 		if r < 0.55:
 			return {"valor": 1, "tipo": "verde", "color": Color(0.023529412, 0.8980392, 0.1764706, 1)}
 		if r < 0.85:
-			return {"valor": 3, "tipo": "morado", "color": Color(0.62, 0.22, 0.92, 1)}
-		return {"valor": 5, "tipo": "azul", "color": Color(0.15, 0.55, 1.0, 1)}
+			return {"valor": 1, "tipo": "morado", "color": Color(0.62, 0.22, 0.92, 1)}
+		return {"valor": 1, "tipo": "azul", "color": Color(0.15, 0.55, 1.0, 1)}
 
 	if radio_mapa_desbloqueado >= 8:
-		# Sectores gigantes (6x6, 8x8): 35% verde (1), 35% morado (3), 30% azul (5)
+		# Sectores gigantes (6x6, 8x8): 35% verde, 35% morado, 30% azul
 		if r < 0.35:
 			return {"valor": 1, "tipo": "verde", "color": Color(0.023529412, 0.8980392, 0.1764706, 1)}
 		if r < 0.70:
-			return {"valor": 3, "tipo": "morado", "color": Color(0.62, 0.22, 0.92, 1)}
-		return {"valor": 5, "tipo": "azul", "color": Color(0.15, 0.55, 1.0, 1)}
+			return {"valor": 1, "tipo": "morado", "color": Color(0.62, 0.22, 0.92, 1)}
+		return {"valor": 1, "tipo": "azul", "color": Color(0.15, 0.55, 1.0, 1)}
 
-	# Sectores grandes (5x4, 5x5): 40% verde (1), 35% morado (3), 25% azul (5)
+	# Sectores grandes (5x4, 5x5): 40% verde, 35% morado, 25% azul
 	if r < 0.40:
 		return {"valor": 1, "tipo": "verde", "color": Color(0.023529412, 0.8980392, 0.1764706, 1)}
 	if r < 0.75:
-		return {"valor": 3, "tipo": "morado", "color": Color(0.62, 0.22, 0.92, 1)}
-	return {"valor": 5, "tipo": "azul", "color": Color(0.15, 0.55, 1.0, 1)}
+		return {"valor": 1, "tipo": "morado", "color": Color(0.62, 0.22, 0.92, 1)}
+	return {"valor": 1, "tipo": "azul", "color": Color(0.15, 0.55, 1.0, 1)}
 
 
 func _aplicar_apariencia_mineral(nodo_mineral: Node, info: Dictionary) -> void:
@@ -451,9 +451,9 @@ func instanciar_mineral_en_casilla(casilla: Vector3i, valor_forzado: int = 0) ->
 	if valor_forzado == 1:
 		info = {"valor": 1, "tipo": "verde", "color": Color(0.023529412, 0.8980392, 0.1764706, 1)}
 	elif valor_forzado == 3:
-		info = {"valor": 3, "tipo": "morado", "color": Color(0.62, 0.22, 0.92, 1)}
+		info = {"valor": 1, "tipo": "morado", "color": Color(0.62, 0.22, 0.92, 1)}
 	elif valor_forzado == 5:
-		info = {"valor": 5, "tipo": "azul", "color": Color(0.15, 0.55, 1.0, 1)}
+		info = {"valor": 1, "tipo": "azul", "color": Color(0.15, 0.55, 1.0, 1)}
 	_aplicar_apariencia_mineral(nuevo_mineral, info)
 	add_child(nuevo_mineral)
 

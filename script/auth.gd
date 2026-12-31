@@ -14,6 +14,8 @@ var _abrir_navegador: Callable = OS.shell_open
 @onready var fondo: TextureRect = $Fondo
 
 func _ready() -> void:
+	if password_input != null:
+		password_input.secret = true
 	_animar_estrellas()
 	Supabase.login_succeeded.connect(_on_login_succeeded)
 	Supabase.login_failed.connect(_on_login_failed)
@@ -68,11 +70,18 @@ func _on_volver_pressed() -> void:
 	get_tree().change_scene_to_file(ESCENA_MENU)
 
 func _validar_campos() -> bool:
-	if email_input.text.strip_edges().is_empty():
+	var email := email_input.text.strip_edges()
+	if email.is_empty():
 		status_label.text = "Escribe tu correo electrónico."
+		return false
+	if not Supabase.is_valid_email(email):
+		status_label.text = "Escribe un correo electrónico válido."
 		return false
 	if password_input.text.is_empty():
 		status_label.text = "Escribe tu contraseña."
+		return false
+	if password_input.text.length() > Supabase.MAX_PASSWORD_LENGTH:
+		status_label.text = "La contraseña supera el límite permitido."
 		return false
 	return true
 

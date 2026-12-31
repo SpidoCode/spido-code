@@ -96,15 +96,15 @@ const HARDWARE_CONFIG := {
 		"item_id": "MINERIA_RAPIDA",
 		"titulo": "TALADRO DE PRECISIÓN",
 		"valores": [3.0, 1.5, 1.0, 0.6, 0.35, 0.2],
-		"costos": [15, 35, 75, 160, 350],
+		"costos": [15, 30, 57, 135, 288],
 		"costos_colores": [
 			{"verde": 15},
-			{"verde": 25, "morado": 8},
-			{"verde": 45, "morado": 18, "azul": 4},
-			{"verde": 90, "morado": 40, "azul": 12},
-			{"verde": 180, "morado": 85, "azul": 30}
+			{"verde": 30},
+			{"verde": 45, "morado": 12},
+			{"verde": 90, "morado": 35, "azul": 10},
+			{"verde": 180, "morado": 80, "azul": 28}
 		],
-		"desc": "Reduce el tiempo de extracción del taladro (actual: %.2fs)."
+		"desc": "Reduce el tiempo de extracción (actual: %.2fs). Nv. 2 habilita Morados; Nv. 3 habilita Azules."
 	},
 	"move_speed": {
 		"item_id": "HW_MOVE_SPEED",
@@ -243,10 +243,10 @@ const PRECIOS = {
 const PRECIOS_COLOR := {
 	"mapa": {"verde": 1},
 	"casillas_extra": {"verde": 10},
-	"mapa_3x3": {"verde": 18, "morado": 4},
+	"mapa_3x3": {"verde": 18},
 	"sector_3x3": {"verde": 25, "morado": 8},
 	"telemetria": {"verde": 35, "morado": 12},
-	"sector_4x3": {"verde": 50, "morado": 18, "azul": 4},
+	"sector_4x3": {"verde": 50, "morado": 18},
 	"sector_4x4": {"verde": 75, "morado": 28, "azul": 8},
 	"sector_5x4": {"verde": 110, "morado": 45, "azul": 14},
 	"sector_5x5": {"verde": 160, "morado": 70, "azul": 22},
@@ -310,6 +310,8 @@ func _ready() -> void:
 			mi_spid.mineral_recolectado_detalle.connect(_sumar_mineral_color)
 		else:
 			mi_spid.mineral_recolectado.connect(_sumar_minerales_spid)
+		if mi_spid.has_signal("minado_bloqueado_taladro"):
+			mi_spid.minado_bloqueado_taladro.connect(_on_minado_bloqueado_taladro)
 	if panel_archivo != null:
 		panel_archivo.cerrado.connect(_on_archivo_cerrado)
 	if panel_tutorial != null:
@@ -964,8 +966,19 @@ func _aplicar_efectos_hardware() -> void:
 
 	if mi_spid != null:
 		mi_spid.tiempo_minado = float(HARDWARE_CONFIG["drill_speed"]["valores"][n_drill])
+		if "nivel_taladro" in mi_spid:
+			mi_spid.nivel_taladro = n_drill
 		if "tiempo_paso" in mi_spid:
 			mi_spid.tiempo_paso = float(HARDWARE_CONFIG["move_speed"]["valores"][n_move])
+
+
+func _on_minado_bloqueado_taladro(tipo_m: String, nivel_req: int, _nivel_actual: int) -> void:
+	if transmision_ada != null:
+		transmision_ada.mostrar_mensaje(
+			"Taladro insuficiente para mineral %s. Requiere Taladro Nv. %d en Hardware; mientras tanto puedes filtrarlo con spid.tipo_mineral()." % [tipo_m, nivel_req],
+			"error",
+			5.5
+		)
 
 
 func get_progress_state() -> Dictionary:

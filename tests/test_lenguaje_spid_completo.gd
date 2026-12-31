@@ -198,10 +198,13 @@ func ejecutar_suite() -> void:
 	_verificar(r_pos.get("success", false) and comandos == [{"cmd": "norte", "steps": 1}], "spid.pos_x() y spid.pos_y() evaluables en condiciones")
 
 	var r_col := await _ejecutar(
-		"if spid.tipo_mineral() == \"ninguno\" and spid.verdes_en_nave() >= 0 and spid.morados_en_nave() >= 0 and spid.azules_en_nave() >= 0:\n" +
+		"if spid.tipo_mineral() == \"ninguno\" and not spid.puede_minar() and spid.verdes_en_nave() >= 0 and spid.morados_en_nave() >= 0 and spid.azules_en_nave() >= 0:\n" +
 		"    spid.este(1)"
 	)
-	_verificar(r_col.get("success", false) and comandos == [{"cmd": "este", "steps": 1}], "spid.tipo_mineral() y contadores por color en nave evaluables")
+	_verificar(r_col.get("success", false) and comandos == [{"cmd": "este", "steps": 1}], "spid.tipo_mineral(), puede_minar() y contadores por color en nave evaluables")
+
+	var spid_script = load("res://script/spid.gd")
+	_verificar(spid_script.nivel_taladro_requerido("verde") == 0 and spid_script.nivel_taladro_requerido("morado") == 2 and spid_script.nivel_taladro_requerido("azul") == 3, "requisitos de nivel de taladro por color (0/2/3)")
 
 	gestor.desbloquear_sintaxis("tamano_mundo")
 	_verificar(gestor.validar_codigo("for i in range(3):\n    break"), "break permitido al desbloquear 'tamano_mundo'")

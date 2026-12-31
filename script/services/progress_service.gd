@@ -50,6 +50,8 @@ var pending_user_id := ""
 var pending_save_progress: Dictionary = {}
 var save_in_flight_progress: Dictionary = {}
 var save_debounce_elapsed := false
+var _retry_after_refresh := false
+var _pending_retry_operation := ""
 
 func _ready() -> void:
 	http_request = HTTPRequest.new()
@@ -61,6 +63,8 @@ func _ready() -> void:
 	add_child(save_timer)
 	save_timer.timeout.connect(_on_save_debounce_timeout)
 	Supabase.signed_out.connect(clear_progress)
+	Supabase.session_refreshed.connect(_on_session_refreshed)
+	Supabase.session_refresh_failed.connect(_on_session_refresh_failed)
 
 func load_progress() -> bool:
 	if pending_operation != "":
@@ -69,7 +73,8 @@ func load_progress() -> bool:
 		_fail_load("Debes iniciar sesión para cargar progreso remoto.")
 		return false
 	pending_user_id = Supabase.get_current_user_id()
-	if pending_user_id.is_empty():
+	if not Supabase.is_valid_uuid(pending_user_id):
+		pending_user_id = ""
 		_fail_load("No se pudo identificar al usuario autenticado.")
 		return false
 	loading = true
@@ -117,6 +122,8 @@ func clear_progress() -> void:
 	loading = false
 	pending_operation = ""
 	pending_user_id = ""
+	_retry_after_refresh = false
+	_pending_retry_operation = ""
 	if save_timer != null:
 		save_timer.stop()
 
@@ -132,7 +139,7 @@ func _try_start_save() -> void:
 	if not Supabase.is_authenticated():
 		return
 	var user_id := Supabase.get_current_user_id()
-	if user_id.is_empty():
+	if not Supabase.is_valid_uuid(user_id):
 		_fail_save("No se pudo identificar al usuario autenticado para guardar.")
 		return
 	save_in_flight_progress = pending_save_progress.duplicate(true)
@@ -168,6 +175,20 @@ func _on_request_completed(result: int, response_code: int, _headers: PackedStri
 		_handle_request_failure(operation, "Error de red al comunicarse con Supabase.")
 		return
 	if response_code == 401:
+		if not _retry_after_refresh and not Supabase.refresh_token.is_empty() and Supabase.refresh_session():
+			_retry_after_refresh = true
+			_pending_retry_operation = operation
+			loading = false
+			pending_operation = ""
+			pending_user_id = ""
+			if operation == "update":
+				if pending_save_progress.is_empty():
+					pending_save_progress = save_in_flight_progress.duplicate(true)
+				save_in_flight_progress = {}
+				save_debounce_elapsed = true
+			return
+		_retry_after_refresh = false
+		_pending_retry_operation = ""
 		_handle_request_failure(operation, "La sesión ya no es válida. Vuelve a iniciar sesión.")
 		return
 	if response_code == 403:
@@ -193,6 +214,8 @@ func _handle_request_success(operation: String, progress: Dictionary) -> void:
 	loading = false
 	pending_operation = ""
 	pending_user_id = ""
+	_retry_after_refresh = false
+	_pending_retry_operation = ""
 	if operation == "update":
 		save_in_flight_progress = {}
 		if pending_save_progress.is_empty():
@@ -232,6 +255,26 @@ func _fail_load(message: String) -> void:
 
 func _fail_save(message: String) -> void:
 	progress_save_failed.emit(message)
+
+
+func _on_session_refreshed() -> void:
+	var op := _pending_retry_operation
+	_pending_retry_operation = ""
+	if op == "select" or op == "insert":
+		load_progress()
+	elif op == "update":
+		save_debounce_elapsed = true
+		_try_start_save()
+
+
+func _on_session_refresh_failed(message: String) -> void:
+	var op := _pending_retry_operation
+	_pending_retry_operation = ""
+	_retry_after_refresh = false
+	if op == "update":
+		_fail_save(message)
+	elif not op.is_empty():
+		_fail_load(message)
 
 
 func _normalizar_progreso(progress: Dictionary) -> Dictionary:
@@ -318,7 +361,7 @@ func _normalizar_progreso(progress: Dictionary) -> Dictionary:
 				"recolectar_primer_mineral"
 			)
 		)
-	).strip_edges()
+	).strip_edges().left(64)
 
 	if mision_actual.is_empty():
 		mision_actual = "recolectar_primer_mineral"

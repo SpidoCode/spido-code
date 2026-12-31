@@ -3,6 +3,7 @@ extends CharacterBody3D
 signal mineral_recolectado(cantidad)
 signal mineral_recolectado_detalle(tipo: String, valor: int)
 signal mineral_minado(celda: Vector3i)
+signal minado_bloqueado_taladro(tipo_mineral: String, nivel_requerido: int, nivel_actual: int)
 
 # Distancia de cada paso en unidades 3D (el tamaño de tu casilla)
 var paso_distancia: float = 2.0
@@ -12,6 +13,7 @@ var cola_instrucciones: Array = []
 var esta_moviendose: bool = false
 var tiempo_minado: float = 3.0
 var tiempo_paso: float = 0.4
+var nivel_taladro: int = 0
 var animation_player: AnimationPlayer
 
 
@@ -278,6 +280,23 @@ func tamano_mundo() -> int:
 			return 1
 	return 2
 
+static func nivel_taladro_requerido(tipo: String) -> int:
+	match tipo.strip_edges().to_lower():
+		"morado":
+			return 2
+		"azul":
+			return 3
+		_:
+			return 0
+
+
+func puede_minar() -> bool:
+	var tipo_m := tipo_mineral()
+	if tipo_m == "ninguno":
+		return false
+	return nivel_taladro >= nivel_taladro_requerido(tipo_m)
+
+
 func minar() -> Dictionary:
 	var grid_map := get_parent() as GridMap
 	if grid_map == null:
@@ -306,6 +325,19 @@ func minar() -> Dictionary:
 		casilla_mineral.y = 0
 
 		if casilla_spid == casilla_mineral:
+			var tipo_m: String = str(nodo_mineral.get_meta("tipo_mineral", "verde"))
+			var nivel_req: int = nivel_taladro_requerido(tipo_m)
+			if nivel_taladro < nivel_req:
+				print("Taladro Nv. %d insuficiente para mineral %s (requiere Nv. %d)." % [nivel_taladro, tipo_m, nivel_req])
+				minado_bloqueado_taladro.emit(tipo_m, nivel_req, nivel_taladro)
+				return {
+					"ok": true,
+					"error_type": "",
+					"message": "Mineral %s requiere Taladro Nv. %d." % [tipo_m, nivel_req],
+					"minerals_collected": 0,
+					"steps_completed": 0
+				}
+
 			print("Spid posicionado. Iniciando protocolo de minería...")
 			if animation_player and animation_player.has_animation("minar"):
 				animation_player.play("minar")
@@ -316,7 +348,6 @@ func minar() -> Dictionary:
 				await get_tree().create_timer(tiempo_minado).timeout
 
 			var valor: int = int(nodo_mineral.get_meta("valor_mineral", 1))
-			var tipo_m: String = str(nodo_mineral.get_meta("tipo_mineral", "verde"))
 			if is_instance_valid(nodo_mineral):
 				nodo_mineral.queue_free()
 			mineral_minado.emit(casilla_spid)
