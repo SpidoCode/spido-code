@@ -20,7 +20,11 @@ var mapa_4x3_desbloqueado: bool = false
 var mapa_4x4_desbloqueado: bool = false
 var mapa_5x4_desbloqueado: bool = false
 var mapa_5x5_desbloqueado: bool = false
+var mapa_6x5_desbloqueado: bool = false
 var mapa_6x6_desbloqueado: bool = false
+var mapa_6x7_desbloqueado: bool = false
+var mapa_7x7_desbloqueado: bool = false
+var mapa_8x7_desbloqueado: bool = false
 var mapa_8x8_desbloqueado: bool = false
 var casillas_extra_desbloqueadas: bool = false
 var ultima_celda_minada: Vector3i = Vector3i(9999, 9999, 9999)
@@ -55,9 +59,9 @@ func _ready():
 			ya_compro_4x3 = true
 	if MissionService != null:
 		var compl = MissionService.get_completed_missions()
-		if "comprar_mapa_3x3" in compl or "comprar_sector_3x3" in compl:
+		if "comprar_mapa_3x3" in compl or "comprar_sector_3x3" in compl or "comprar_telemetria" in compl or "telemetria_dinamica" in compl:
 			ya_compro_3x3 = true
-		if "comprar_sector_4x3" in compl or "comprar_telemetria" in compl or "telemetria_dinamica" in compl or GestorSintaxis.esta_desbloqueada("tamano_mundo"):
+		if "comprar_sector_4x3" in compl or "patrulla_lista" in compl or "barrido_listas_autonomo" in compl or GestorSintaxis.esta_desbloqueada("listas"):
 			ya_compro_4x3 = true
 
 	if ya_compro_4x3:
@@ -108,9 +112,9 @@ func aplicar_progreso_mapa(map_tier: int) -> void:
 	var ya_compro_4x3: bool = false
 	if MissionService != null:
 		var compl = MissionService.get_completed_missions()
-		if "comprar_mapa_3x3" in compl or "comprar_sector_3x3" in compl:
+		if "comprar_mapa_3x3" in compl or "comprar_sector_3x3" in compl or "comprar_telemetria" in compl or "telemetria_dinamica" in compl:
 			ya_compro_3x3 = true
-		if "comprar_sector_4x3" in compl or "comprar_telemetria" in compl or "telemetria_dinamica" in compl or GestorSintaxis.esta_desbloqueada("tamano_mundo"):
+		if "comprar_sector_4x3" in compl or "patrulla_lista" in compl or "barrido_listas_autonomo" in compl or GestorSintaxis.esta_desbloqueada("listas"):
 			ya_compro_4x3 = true
 
 	# Durante la fase previa a comprar el sector 3x3, el mapa se mantiene en sector 2x3 (tier 2)
@@ -127,8 +131,12 @@ func aplicar_progreso_mapa(map_tier: int) -> void:
 		radio_mapa_desbloqueado >= 1
 	)
 
-	mapa_8x8_desbloqueado = radio_mapa_desbloqueado >= 9
-	mapa_6x6_desbloqueado = radio_mapa_desbloqueado >= 8
+	mapa_8x8_desbloqueado = radio_mapa_desbloqueado >= 13
+	mapa_8x7_desbloqueado = radio_mapa_desbloqueado >= 12
+	mapa_7x7_desbloqueado = radio_mapa_desbloqueado >= 11
+	mapa_6x7_desbloqueado = radio_mapa_desbloqueado >= 10
+	mapa_6x6_desbloqueado = radio_mapa_desbloqueado >= 9
+	mapa_6x5_desbloqueado = radio_mapa_desbloqueado >= 8
 	mapa_5x5_desbloqueado = (
 		radio_mapa_desbloqueado >= 7
 	)
@@ -147,8 +155,16 @@ func aplicar_progreso_mapa(map_tier: int) -> void:
 	casillas_extra_desbloqueadas = radio_mapa_desbloqueado >= 2
 	if mapa_8x8_desbloqueado:
 		max_minerales = 12
+	elif mapa_8x7_desbloqueado:
+		max_minerales = 11
+	elif mapa_7x7_desbloqueado:
+		max_minerales = 10
+	elif mapa_6x7_desbloqueado:
+		max_minerales = 9
 	elif mapa_6x6_desbloqueado:
 		max_minerales = 8
+	elif mapa_6x5_desbloqueado:
+		max_minerales = 7
 	elif mapa_5x5_desbloqueado:
 		max_minerales = 6
 	elif mapa_5x4_desbloqueado:
@@ -164,6 +180,10 @@ func aplicar_progreso_mapa(map_tier: int) -> void:
 	else:
 		max_minerales = 1
 
+	if grid_map == null:
+		grid_map = get_node_or_null("GridMap") as GridMap
+	if grid_map == null:
+		return
 	grid_map.clear()
 
 	# Sector 8x8: ocho columnas (-3 a 4) y ocho filas (-3 a 4) con base central (0, 0)
@@ -175,10 +195,46 @@ func aplicar_progreso_mapa(map_tier: int) -> void:
 				grid_map.set_cell_item(casilla, tipo_casilla)
 		return
 
+	# Sector 8x7: ocho columnas (-3 a 4) y siete filas (-3 a 3)
+	if mapa_8x7_desbloqueado:
+		for x in range(-3, 5):
+			for z in range(-3, 4):
+				var casilla := CASILLA_INICIAL + Vector3i(x, 0, z)
+				var tipo_casilla := 1 if (x + z) % 2 == 0 else 2
+				grid_map.set_cell_item(casilla, tipo_casilla)
+		return
+
+	# Sector 7x7: siete columnas (-3 a 3) y siete filas (-3 a 3)
+	if mapa_7x7_desbloqueado:
+		for x in range(-3, 4):
+			for z in range(-3, 4):
+				var casilla := CASILLA_INICIAL + Vector3i(x, 0, z)
+				var tipo_casilla := 1 if (x + z) % 2 == 0 else 2
+				grid_map.set_cell_item(casilla, tipo_casilla)
+		return
+
+	# Sector 6x7: seis columnas (-2 a 3) y siete filas (-3 a 3)
+	if mapa_6x7_desbloqueado:
+		for x in range(-2, 4):
+			for z in range(-3, 4):
+				var casilla := CASILLA_INICIAL + Vector3i(x, 0, z)
+				var tipo_casilla := 1 if (x + z) % 2 == 0 else 2
+				grid_map.set_cell_item(casilla, tipo_casilla)
+		return
+
 	# Sector 6x6: seis columnas (-2 a 3) y seis filas (-2 a 3) con base central (0, 0)
 	if mapa_6x6_desbloqueado:
 		for x in range(-2, 4):
 			for z in range(-2, 4):
+				var casilla := CASILLA_INICIAL + Vector3i(x, 0, z)
+				var tipo_casilla := 1 if (x + z) % 2 == 0 else 2
+				grid_map.set_cell_item(casilla, tipo_casilla)
+		return
+
+	# Sector 6x5: seis columnas (-2 a 3) y cinco filas (-2 a 2)
+	if mapa_6x5_desbloqueado:
+		for x in range(-2, 4):
+			for z in range(-2, 3):
 				var casilla := CASILLA_INICIAL + Vector3i(x, 0, z)
 				var tipo_casilla := 1 if (x + z) % 2 == 0 else 2
 				grid_map.set_cell_item(casilla, tipo_casilla)
@@ -483,8 +539,8 @@ func _elegir_tipo_mineral() -> Dictionary:
 			tipo_elegido = "morado"
 		else:
 			tipo_elegido = "azul"
-	elif radio_mapa_desbloqueado >= 8:
-		# Sectores gigantes (6x6, 8x8): 35% verde, 35% morado, 30% azul
+	elif radio_mapa_desbloqueado >= 9:
+		# Sectores grandes/gigantes (6x6..8x8): 35% verde, 35% morado, 30% azul
 		if r < 0.35:
 			tipo_elegido = "verde"
 		elif r < 0.70:
@@ -721,21 +777,57 @@ func expandir_mapa_5x5() -> bool:
 	return true
 
 
+func expandir_mapa_6x5() -> bool:
+	if mapa_6x5_desbloqueado or not mapa_5x5_desbloqueado:
+		return false
+	aplicar_progreso_mapa(8)
+	reubicar_mineral_para_corredor()
+	print("Sector adquirido: terreno expandido a 6x5.")
+	return true
+
+
 func expandir_mapa_6x6() -> bool:
-	if mapa_6x6_desbloqueado or not mapa_5x5_desbloqueado:
+	if mapa_6x6_desbloqueado or not mapa_6x5_desbloqueado:
 		return false
 
-	aplicar_progreso_mapa(8)
+	aplicar_progreso_mapa(9)
 	reubicar_mineral_para_corredor()
 	print("Sector adquirido: terreno expandido a 6x6.")
 	return true
 
 
+func expandir_mapa_6x7() -> bool:
+	if mapa_6x7_desbloqueado or not mapa_6x6_desbloqueado:
+		return false
+	aplicar_progreso_mapa(10)
+	reubicar_mineral_para_corredor()
+	print("Sector adquirido: terreno expandido a 6x7.")
+	return true
+
+
+func expandir_mapa_7x7() -> bool:
+	if mapa_7x7_desbloqueado or not mapa_6x7_desbloqueado:
+		return false
+	aplicar_progreso_mapa(11)
+	reubicar_mineral_para_corredor()
+	print("Sector adquirido: terreno expandido a 7x7.")
+	return true
+
+
+func expandir_mapa_8x7() -> bool:
+	if mapa_8x7_desbloqueado or not mapa_7x7_desbloqueado:
+		return false
+	aplicar_progreso_mapa(12)
+	reubicar_mineral_para_corredor()
+	print("Sector adquirido: terreno expandido a 8x7.")
+	return true
+
+
 func expandir_mapa_8x8() -> bool:
-	if mapa_8x8_desbloqueado or not mapa_6x6_desbloqueado:
+	if mapa_8x8_desbloqueado or not mapa_8x7_desbloqueado:
 		return false
 
-	aplicar_progreso_mapa(9)
+	aplicar_progreso_mapa(13)
 	reubicar_mineral_para_corredor()
 	print("Sector adquirido: terreno expandido a 8x8.")
 	return true
@@ -763,3 +855,140 @@ func _resaltar_casilla_principal() -> void:
 	
 	var centro_local = grid_map.map_to_local(CASILLA_INICIAL)
 	resaltador.position = centro_local + Vector3(0, 0.11, 0)
+
+
+var _secuencia_despegue_activa: bool = false
+var _orig_nave_pos: Vector3 = Vector3.ZERO
+var _orig_nave_rot: Vector3 = Vector3.ZERO
+var _orig_cam_pos: Vector3 = Vector3.ZERO
+var _orig_cam_rot: Vector3 = Vector3.ZERO
+var _particulas_despegue: CPUParticles3D
+var _luz_reactor: OmniLight3D
+
+
+func reproducir_secuencia_despegue() -> void:
+	if _secuencia_despegue_activa or not is_inside_tree():
+		return
+	var nave := get_node_or_null("Nave") as Node3D
+	var spid := grid_map.get_node_or_null("Spid") as Node3D if grid_map != null else null
+	var cam := get_node_or_null("Camera3D") as Camera3D
+	if nave == null or spid == null:
+		return
+
+	_secuencia_despegue_activa = true
+	_orig_nave_pos = nave.position
+	_orig_nave_rot = nave.rotation
+	if cam != null:
+		_orig_cam_pos = cam.position
+		_orig_cam_rot = cam.rotation
+
+	# 1. Crear partículas de humo del reactor bajo la nave + luz de ignición
+	var esfera := SphereMesh.new()
+	esfera.radius = 0.42
+	esfera.height = 0.84
+	var mat_humo := StandardMaterial3D.new()
+	mat_humo.albedo_color = Color(0.84, 0.88, 0.94, 0.65)
+	mat_humo.emission_enabled = true
+	mat_humo.emission = Color(0.32, 0.88, 0.68)
+	mat_humo.emission_energy_multiplier = 0.55
+	mat_humo.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	esfera.material = mat_humo
+
+	_particulas_despegue = CPUParticles3D.new()
+	_particulas_despegue.name = "HumoReactor"
+	_particulas_despegue.mesh = esfera
+	_particulas_despegue.amount = 38
+	_particulas_despegue.lifetime = 1.5
+	_particulas_despegue.direction = Vector3(0, -1, 0)
+	_particulas_despegue.spread = 68.0
+	_particulas_despegue.gravity = Vector3(0, 1.4, 0)
+	_particulas_despegue.initial_velocity_min = 1.8
+	_particulas_despegue.initial_velocity_max = 4.2
+	_particulas_despegue.scale_amount_min = 0.7
+	_particulas_despegue.scale_amount_max = 1.9
+	_particulas_despegue.position = Vector3(0, -0.4, 0)
+	nave.add_child(_particulas_despegue)
+	_particulas_despegue.emitting = true
+
+	_luz_reactor = OmniLight3D.new()
+	_luz_reactor.light_color = Color(0.35, 0.95, 0.72)
+	_luz_reactor.light_energy = 3.5
+	_luz_reactor.omni_range = 14.0
+	_luz_reactor.position = Vector3(0, 0.8, 0)
+	nave.add_child(_luz_reactor)
+
+	# Ignición con vibración suave mientras echa humo
+	for i in range(10):
+		if not is_inside_tree():
+			return
+		var dx := 0.10 if i % 2 == 0 else -0.10
+		var tw_vib := create_tween()
+		tw_vib.tween_property(nave, "position", _orig_nave_pos + Vector3(dx, 0.05 * float(i % 2), 0.0), 0.11)
+		await tw_vib.finished
+
+	# 2. Spid gira y corre hacia la nave para alcanzarla
+	var anim = spid.get("animation_player")
+	if anim != null and anim.has_animation("caminar"):
+		anim.play("caminar")
+	var punto_abordaje := nave.global_position + Vector3(0.0, 0.55, 2.3)
+	var dir_plano := Vector3(punto_abordaje.x - spid.global_position.x, 0.0, punto_abordaje.z - spid.global_position.z)
+	if dir_plano.length() > 0.05:
+		spid.look_at(spid.global_position + dir_plano, Vector3.UP)
+	var tw_correr := create_tween()
+	tw_correr.tween_property(spid, "global_position", punto_abordaje, 1.5).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	await tw_correr.finished
+
+	# 3. La nave comienza a despegar y Spid salta agarrándose del casco
+	var tw_inicio_vuelo := create_tween()
+	tw_inicio_vuelo.tween_property(nave, "position", _orig_nave_pos + Vector3(0, 2.2, 0), 0.65).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	await tw_inicio_vuelo.finished
+
+	if anim != null and anim.has_animation("idle"):
+		anim.play("idle")
+	var inicio_salto := spid.global_position
+	var offset_agarre := Vector3(0.85, 1.45, 0.75)
+	var tw_salto := create_tween()
+	tw_salto.tween_method(func(t: float) -> void:
+		if not is_instance_valid(spid) or not is_instance_valid(nave):
+			return
+		var meta := nave.global_position + offset_agarre
+		var pos_actual := inicio_salto.lerp(meta, t)
+		pos_actual.y += sin(t * PI) * 2.3
+		spid.global_position = pos_actual
+	, 0.0, 1.0, 0.68).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	await tw_salto.finished
+
+	# 4. La nave despega hacia el espacio con Spid agarrado y cámara acompañando
+	var inicio_ascenso_nave := nave.position
+	var destino_ascenso_nave := inicio_ascenso_nave + Vector3(0, 24.0, -4.0)
+	var tw_despegue := create_tween().set_parallel(true)
+	tw_despegue.tween_method(func(t: float) -> void:
+		if not is_instance_valid(nave) or not is_instance_valid(spid):
+			return
+		nave.position = inicio_ascenso_nave.lerp(destino_ascenso_nave, t * t)
+		nave.rotation.x = lerpf(_orig_nave_rot.x, _orig_nave_rot.x + 0.14, t)
+		spid.global_position = nave.global_position + offset_agarre
+	, 0.0, 1.0, 1.85)
+	if cam != null:
+		tw_despegue.tween_property(cam, "rotation:x", _orig_cam_rot.x + 0.42, 1.85).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	await tw_despegue.finished
+	_secuencia_despegue_activa = false
+
+
+func restaurar_escena_tras_despegue() -> void:
+	_secuencia_despegue_activa = false
+	var nave := get_node_or_null("Nave") as Node3D
+	var cam := get_node_or_null("Camera3D") as Camera3D
+	if _particulas_despegue != null and is_instance_valid(_particulas_despegue):
+		_particulas_despegue.queue_free()
+		_particulas_despegue = null
+	if _luz_reactor != null and is_instance_valid(_luz_reactor):
+		_luz_reactor.queue_free()
+		_luz_reactor = null
+	if nave != null and _orig_nave_pos != Vector3.ZERO:
+		nave.position = _orig_nave_pos
+		nave.rotation = _orig_nave_rot
+	if cam != null and _orig_cam_pos != Vector3.ZERO:
+		cam.position = _orig_cam_pos
+		cam.rotation = _orig_cam_rot
+	resetear_posicion_spid()

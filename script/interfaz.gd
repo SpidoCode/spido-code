@@ -43,9 +43,34 @@ const INFO_FASES := {
 		"subtitulo": "Sensores en Terreno",
 		"progreso_pct": 75
 	},
-	4: {
-		"nombre": "BUCLE FOR Y AUTONOMÍA",
-		"subtitulo": "Patrulla Desatendida",
+	5: {
+		"nombre": "VARIABLES Y TELEMETRÍA",
+		"subtitulo": "Datos y Dimensión",
+		"progreso_pct": 100
+	},
+	6: {
+		"nombre": "LISTAS Y RUTAS",
+		"subtitulo": "Estructuras en 4×3",
+		"progreso_pct": 100
+	},
+	7: {
+		"nombre": "FUNCIONES MODULARES",
+		"subtitulo": "Modularización en 4×4 y 5×4",
+		"progreso_pct": 100
+	},
+	8: {
+		"nombre": "BARRIDO 5×5",
+		"subtitulo": "Protocolo Maestro",
+		"progreso_pct": 100
+	},
+	9: {
+		"nombre": "LOGÍSTICA 6×6",
+		"subtitulo": "Economía de 3 Colores",
+		"progreso_pct": 100
+	},
+	10: {
+		"nombre": "REACTOR 8×8",
+		"subtitulo": "Autonomía y Despegue",
 		"progreso_pct": 100
 	}
 }
@@ -89,7 +114,8 @@ var hardware_niveles: Dictionary = {
 	"move_speed": 0,
 	"spid_capacity": 0,
 	"ship_capacity": 0,
-	"refinery_mult": 0
+	"refinery_mult": 0,
+	"reactor_salto": 0
 }
 
 const HARDWARE_CONFIG := {
@@ -268,8 +294,13 @@ const PRECIOS_COLOR := {
 	"sector_5x4": {"verde": 110, "morado": 45, "azul": 14},
 	"sector_5x5": {"verde": 160, "morado": 70, "azul": 22},
 	"protocolo_maestro": {"verde": 220, "morado": 95, "azul": 35},
-	"sector_6x6": {"verde": 350, "morado": 150, "azul": 60},
-	"sector_8x8": {"verde": 700, "morado": 320, "azul": 140}
+	"sector_6x5": {"verde": 230, "morado": 100, "azul": 35},
+	"sector_6x6": {"verde": 320, "morado": 140, "azul": 55},
+	"sector_6x7": {"verde": 430, "morado": 190, "azul": 80},
+	"sector_7x7": {"verde": 560, "morado": 250, "azul": 110},
+	"sector_8x7": {"verde": 700, "morado": 320, "azul": 145},
+	"sector_8x8": {"verde": 850, "morado": 390, "azul": 185},
+	"reactor_salto": {"verde": 1100, "morado": 500, "azul": 240}
 }
 
 func _ready() -> void:
@@ -301,14 +332,16 @@ func _ready() -> void:
 	MissionService.objetivo_actualizado.connect(_on_objetivo_actualizado)
 	MissionService.mision_completada.connect(_on_mision_completada)
 	MissionService.conocimiento_desbloqueado.connect(_on_conocimiento_desbloqueado)
+	if MissionService.has_signal("campana_finalizada") and not MissionService.campana_finalizada.is_connected(_on_campana_finalizada):
+		MissionService.campana_finalizada.connect(_on_campana_finalizada)
 	actualizar_panel_mision()
 	var misiones_completas: Array = MissionService.get_completed_missions()
 	var mundo_node := get_parent()
 	if mundo_node != null and mundo_node.has_method("get_map_tier"):
-		if ("comprar_sector_4x3" in misiones_completas or "comprar_telemetria" in misiones_completas or "telemetria_dinamica" in misiones_completas or GestorSintaxis.esta_desbloqueada("tamano_mundo")):
+		if ("comprar_sector_4x3" in misiones_completas or "patrulla_lista" in misiones_completas or "barrido_listas_autonomo" in misiones_completas or GestorSintaxis.esta_desbloqueada("listas")):
 			if mundo_node.get_map_tier() < 4:
 				mundo_node.aplicar_progreso_mapa(4)
-		elif ("comprar_mapa_3x3" in misiones_completas or "comprar_sector_3x3" in misiones_completas):
+		elif ("comprar_mapa_3x3" in misiones_completas or "comprar_sector_3x3" in misiones_completas or "comprar_telemetria" in misiones_completas or "telemetria_dinamica" in misiones_completas):
 			if mundo_node.get_map_tier() < 3:
 				mundo_node.aplicar_progreso_mapa(3)
 	if "recolectar_primer_mineral" in misiones_completas and 0 not in fases_tutorial_mostradas:
@@ -949,10 +982,10 @@ func aplicar_progreso(progress: Dictionary) -> void:
 	var misiones_completas: Array = MissionService.get_completed_missions()
 	var mundo_node := get_parent()
 	if mundo_node != null and mundo_node.has_method("get_map_tier"):
-		if ("comprar_sector_4x3" in misiones_completas or "comprar_telemetria" in misiones_completas or "telemetria_dinamica" in misiones_completas or GestorSintaxis.esta_desbloqueada("tamano_mundo")):
+		if ("comprar_sector_4x3" in misiones_completas or "patrulla_lista" in misiones_completas or "barrido_listas_autonomo" in misiones_completas or GestorSintaxis.esta_desbloqueada("listas")):
 			if mundo_node.get_map_tier() < 4:
 				mundo_node.aplicar_progreso_mapa(4)
-		elif ("comprar_mapa_3x3" in misiones_completas or "comprar_sector_3x3" in misiones_completas):
+		elif ("comprar_mapa_3x3" in misiones_completas or "comprar_sector_3x3" in misiones_completas or "comprar_telemetria" in misiones_completas or "telemetria_dinamica" in misiones_completas):
 			if mundo_node.get_map_tier() < 3:
 				mundo_node.aplicar_progreso_mapa(3)
 	if "recolectar_primer_mineral" in misiones_completas and 0 not in fases_tutorial_mostradas:
@@ -1346,17 +1379,45 @@ const ARBOL_MEJORAS: Array[Dictionary] = [
 		"cat": "espacio"
 	},
 	{
+		"id": "SECTOR_6X5",
+		"fase": "SECTOR 6X5",
+		"desc": "Expande el asteroide a 6 de ancho × 5 de largo (30 casillas) con hasta 7 vetas simultáneas.",
+		"costo": 230,
+		"cat": "espacio"
+	},
+	{
 		"id": "SECTOR_6X6",
 		"fase": "SECTOR 6X6 EXPANDIDO",
-		"desc": "Expande el asteroide a 6x6 casillas (36 casillas) con hasta 8 vetas simultáneas y mayor densidad de azules.",
-		"costo": 120,
+		"desc": "Expande el asteroide a 6x6 casillas (36 casillas) con hasta 8 vetas simultáneas y 30% de azules.",
+		"costo": 320,
+		"cat": "espacio"
+	},
+	{
+		"id": "SECTOR_6X7",
+		"fase": "SECTOR 6X7",
+		"desc": "Expande el asteroide a 6x7 casillas (42 casillas) con hasta 9 vetas activas.",
+		"costo": 430,
+		"cat": "espacio"
+	},
+	{
+		"id": "SECTOR_7X7",
+		"fase": "SECTOR 7X7",
+		"desc": "Expande el asteroide a 7x7 casillas (49 casillas) con hasta 10 vetas activas.",
+		"costo": 560,
+		"cat": "espacio"
+	},
+	{
+		"id": "SECTOR_8X7",
+		"fase": "SECTOR 8X7",
+		"desc": "Expande el asteroide a 8x7 casillas (56 casillas) con hasta 11 vetas activas.",
+		"costo": 700,
 		"cat": "espacio"
 	},
 	{
 		"id": "SECTOR_8X8",
 		"fase": "SECTOR 8X8 MEGACUADRANTE",
 		"desc": "Expande el asteroide a 8x8 casillas (64 casillas) con hasta 12 vetas simultáneas. Ideal para algoritmos por coordenadas.",
-		"costo": 350,
+		"costo": 850,
 		"cat": "espacio"
 	},
 
@@ -1410,6 +1471,13 @@ const ARBOL_MEJORAS: Array[Dictionary] = [
 		"fase": "PROTOCOLO MAESTRO",
 		"desc": "Sensor de tolva 'spid.tiene_espacio()' y autonomía total para barrido y extracción masiva de cuadrante 5x5.",
 		"costo": 35,
+		"cat": "sistema"
+	},
+	{
+		"id": "REACTOR_SALTO",
+		"fase": "REACTOR DE SALTO",
+		"desc": "Núcleo final de propulsión para la Nave Nodriza. Requiere Sector 8×8 y Protocolo Maestro. Tras instalarlo, completa la prueba autónoma en 8×8 para despegar.",
+		"costo": 900,
 		"cat": "sistema"
 	}
 ]
@@ -1571,15 +1639,35 @@ func _renderizar_centro_mejoras() -> void:
 				prerrequisito = parametros_completados
 				motivo_bloqueo = "Tras Parámetros"
 				fn_compra = Callable(self, "_on_button_sector_5x5_pressed")
+			"SECTOR_6X5":
+				ya_desbloqueado = mundo != null and bool(mundo.get("mapa_6x5_desbloqueado"))
+				prerrequisito = sector_5x5_on and (mundo == null or not bool(mundo.get("mapa_6x5_desbloqueado")))
+				motivo_bloqueo = "Tras Sector 5×5"
+				fn_compra = Callable(self, "_on_button_sector_6x5_pressed")
 			"SECTOR_6X6":
 				ya_desbloqueado = mundo != null and bool(mundo.get("mapa_6x6_desbloqueado"))
-				prerrequisito = sector_5x5_on and (mundo == null or not bool(mundo.get("mapa_6x6_desbloqueado")))
-				motivo_bloqueo = "Tras Sector 5×5"
+				prerrequisito = (mundo != null and bool(mundo.get("mapa_6x5_desbloqueado"))) and not bool(mundo.get("mapa_6x6_desbloqueado"))
+				motivo_bloqueo = "Tras Sector 6×5"
 				fn_compra = Callable(self, "_on_button_sector_6x6_pressed")
+			"SECTOR_6X7":
+				ya_desbloqueado = mundo != null and bool(mundo.get("mapa_6x7_desbloqueado"))
+				prerrequisito = (mundo != null and bool(mundo.get("mapa_6x6_desbloqueado"))) and not bool(mundo.get("mapa_6x7_desbloqueado"))
+				motivo_bloqueo = "Tras Sector 6×6"
+				fn_compra = Callable(self, "_on_button_sector_6x7_pressed")
+			"SECTOR_7X7":
+				ya_desbloqueado = mundo != null and bool(mundo.get("mapa_7x7_desbloqueado"))
+				prerrequisito = (mundo != null and bool(mundo.get("mapa_6x7_desbloqueado"))) and not bool(mundo.get("mapa_7x7_desbloqueado"))
+				motivo_bloqueo = "Tras Sector 6×7"
+				fn_compra = Callable(self, "_on_button_sector_7x7_pressed")
+			"SECTOR_8X7":
+				ya_desbloqueado = mundo != null and bool(mundo.get("mapa_8x7_desbloqueado"))
+				prerrequisito = (mundo != null and bool(mundo.get("mapa_7x7_desbloqueado"))) and not bool(mundo.get("mapa_8x7_desbloqueado"))
+				motivo_bloqueo = "Tras Sector 7×7"
+				fn_compra = Callable(self, "_on_button_sector_8x7_pressed")
 			"SECTOR_8X8":
 				ya_desbloqueado = mundo != null and bool(mundo.get("mapa_8x8_desbloqueado"))
-				prerrequisito = (mundo != null and bool(mundo.get("mapa_6x6_desbloqueado"))) and not bool(mundo.get("mapa_8x8_desbloqueado"))
-				motivo_bloqueo = "Tras Sector 6×6"
+				prerrequisito = (mundo != null and bool(mundo.get("mapa_8x7_desbloqueado"))) and not bool(mundo.get("mapa_8x8_desbloqueado"))
+				motivo_bloqueo = "Tras Sector 8×7"
 				fn_compra = Callable(self, "_on_button_sector_8x8_pressed")
 			"BUCLE_WHILE":
 				ya_desbloqueado = while_on
@@ -1610,6 +1698,13 @@ func _renderizar_centro_mejoras() -> void:
 				prerrequisito = barrido_completado and not protocolo_on
 				motivo_bloqueo = "Tras Barrido"
 				fn_compra = Callable(self, "_on_button_protocolo_maestro_pressed")
+			"REACTOR_SALTO":
+				var reactor_on: bool = int(hardware_niveles.get("reactor_salto", 0)) > 0 or "comprar_reactor_salto" in completed
+				var sector_8x8_on: bool = mundo != null and bool(mundo.get("mapa_8x8_desbloqueado"))
+				ya_desbloqueado = reactor_on
+				prerrequisito = sector_8x8_on and protocolo_on and not reactor_on
+				motivo_bloqueo = "Requiere 8×8"
+				fn_compra = Callable(self, "_on_button_reactor_salto_pressed")
 
 		var mapa_precios_id := {
 			"EXPANSION_1": "mapa",
@@ -1619,11 +1714,16 @@ func _renderizar_centro_mejoras() -> void:
 			"SECTOR_4X4": "sector_4x4",
 			"SECTOR_5X4": "sector_5x4",
 			"SECTOR_5X5": "sector_5x5",
+			"SECTOR_6X5": "sector_6x5",
 			"SECTOR_6X6": "sector_6x6",
+			"SECTOR_6X7": "sector_6x7",
+			"SECTOR_7X7": "sector_7x7",
+			"SECTOR_8X7": "sector_8x7",
 			"SECTOR_8X8": "sector_8x8",
 			"VARIABLES": "sector_3x3",
 			"TELEMETRIA": "telemetria",
-			"PROTOCOLO_MAESTRO": "protocolo_maestro"
+			"PROTOCOLO_MAESTRO": "protocolo_maestro",
+			"REACTOR_SALTO": "reactor_salto"
 		}
 		var mapa_codice_id := {
 			"BUCLE_WHILE": "bucle_while",
@@ -2078,9 +2178,6 @@ func _on_button_telemetria_pressed() -> void:
 	_pagar_color(cost_dict)
 	actualizar_contadores()
 	MissionService.registrar_compra_telemetria()
-	var mundo := get_parent()
-	if mundo != null and mundo.has_method("expandir_mapa_4x3"):
-		mundo.expandir_mapa_4x3()
 	actualizar_mejoras_visual()
 	_solicitar_guardado_progreso()
 	transmision_ada.mostrar_mensaje(
@@ -2264,48 +2361,112 @@ func _on_button_sector_5x5_pressed() -> void:
 	)
 
 
-func _on_button_sector_6x6_pressed() -> void:
+func _comprar_expansion_tardia(
+	clave_precio: String,
+	req_flag: String,
+	actual_flag: String,
+	fn_expandir: String,
+	mision_esperada: String,
+	fn_registro_mision: String,
+	mensaje_ada: String
+) -> void:
 	var mundo := get_parent()
-	if mundo == null or not bool(mundo.get("mapa_5x5_desbloqueado")) or bool(mundo.get("mapa_6x6_desbloqueado")):
+	if mundo == null or not bool(mundo.get(req_flag)) or bool(mundo.get(actual_flag)):
 		return
 	if CodeExecutor.ejecutando:
 		if transmision_ada != null:
 			transmision_ada.mostrar_mensaje("Espera a que termine el programa antes de instalar mejoras.", "error")
 		return
-	var cost_dict: Dictionary = PRECIOS_COLOR.get("sector_6x6", {"verde": 350, "morado": 150, "azul": 60})
+	var cost_dict: Dictionary = PRECIOS_COLOR.get(clave_precio, {})
 	if not _puede_pagar_color(cost_dict):
 		if transmision_ada != null:
 			transmision_ada.mostrar_mensaje("Minerales insuficientes en la nave. Requiere %s." % _texto_costo(cost_dict), "error", 4.0)
 		return
-	if mundo.expandir_mapa_6x6():
+	if bool(mundo.call(fn_expandir)):
 		_pagar_color(cost_dict)
 		actualizar_contadores()
+		if MissionService.objective_id == mision_esperada and MissionService.has_method(fn_registro_mision):
+			MissionService.call(fn_registro_mision)
 		actualizar_mejoras_visual()
 		_solicitar_guardado_progreso()
 		if transmision_ada != null:
-			transmision_ada.mostrar_mensaje("¡Sector 6×6 adquirido! Hasta 8 vetas activas y 30% de minerales azules.", "completado", 7.0)
+			transmision_ada.mostrar_mensaje(mensaje_ada, "completado", 7.0)
+
+
+func _on_button_sector_6x5_pressed() -> void:
+	_comprar_expansion_tardia(
+		"sector_6x5", "mapa_5x5_desbloqueado", "mapa_6x5_desbloqueado",
+		"expandir_mapa_6x5", "comprar_sector_6x5", "registrar_compra_sector_6x5",
+		"¡Sector 6×5 adquirido! 30 casillas y hasta 7 vetas activas."
+	)
+
+
+func _on_button_sector_6x6_pressed() -> void:
+	_comprar_expansion_tardia(
+		"sector_6x6", "mapa_6x5_desbloqueado", "mapa_6x6_desbloqueado",
+		"expandir_mapa_6x6", "comprar_sector_6x6", "registrar_compra_sector_6x6",
+		"¡Sector 6×6 adquirido! 36 casillas, hasta 8 vetas activas y 30% de minerales azules."
+	)
+
+
+func _on_button_sector_6x7_pressed() -> void:
+	_comprar_expansion_tardia(
+		"sector_6x7", "mapa_6x6_desbloqueado", "mapa_6x7_desbloqueado",
+		"expandir_mapa_6x7", "comprar_sector_6x7", "registrar_compra_sector_6x7",
+		"¡Sector 6×7 adquirido! 42 casillas y hasta 9 vetas activas."
+	)
+
+
+func _on_button_sector_7x7_pressed() -> void:
+	_comprar_expansion_tardia(
+		"sector_7x7", "mapa_6x7_desbloqueado", "mapa_7x7_desbloqueado",
+		"expandir_mapa_7x7", "comprar_sector_7x7", "registrar_compra_sector_7x7",
+		"¡Sector 7×7 adquirido! 49 casillas y hasta 10 vetas activas."
+	)
+
+
+func _on_button_sector_8x7_pressed() -> void:
+	_comprar_expansion_tardia(
+		"sector_8x7", "mapa_7x7_desbloqueado", "mapa_8x7_desbloqueado",
+		"expandir_mapa_8x7", "comprar_sector_8x7", "registrar_compra_sector_8x7",
+		"¡Sector 8×7 adquirido! 56 casillas y hasta 11 vetas activas."
+	)
 
 
 func _on_button_sector_8x8_pressed() -> void:
+	_comprar_expansion_tardia(
+		"sector_8x8", "mapa_8x7_desbloqueado", "mapa_8x8_desbloqueado",
+		"expandir_mapa_8x8", "comprar_sector_8x8", "registrar_compra_sector_8x8",
+		"¡Megacuadrante 8×8 adquirido! 64 casillas y hasta 12 vetas simultáneas."
+	)
+
+
+func _on_button_reactor_salto_pressed() -> void:
 	var mundo := get_parent()
-	if mundo == null or not bool(mundo.get("mapa_6x6_desbloqueado")) or bool(mundo.get("mapa_8x8_desbloqueado")):
+	var ya_reactor := int(hardware_niveles.get("reactor_salto", 0)) > 0
+	if ya_reactor or mundo == null or not bool(mundo.get("mapa_8x8_desbloqueado")):
 		return
 	if CodeExecutor.ejecutando:
 		if transmision_ada != null:
-			transmision_ada.mostrar_mensaje("Espera a que termine el programa antes de instalar mejoras.", "error")
+			transmision_ada.mostrar_mensaje("Espera a que termine el programa antes de instalar el Reactor.", "error")
 		return
-	var cost_dict: Dictionary = PRECIOS_COLOR.get("sector_8x8", {"verde": 700, "morado": 320, "azul": 140})
+	var cost_dict: Dictionary = PRECIOS_COLOR.get("reactor_salto", {"verde": 900, "morado": 400, "azul": 180})
 	if not _puede_pagar_color(cost_dict):
 		if transmision_ada != null:
 			transmision_ada.mostrar_mensaje("Minerales insuficientes en la nave. Requiere %s." % _texto_costo(cost_dict), "error", 4.0)
 		return
-	if mundo.expandir_mapa_8x8():
-		_pagar_color(cost_dict)
-		actualizar_contadores()
-		actualizar_mejoras_visual()
-		_solicitar_guardado_progreso()
-		if transmision_ada != null:
-			transmision_ada.mostrar_mensaje("¡Megacuadrante 8×8 adquirido! 64 casillas y hasta 12 vetas simultáneas.", "completado", 7.0)
+	_pagar_color(cost_dict)
+	hardware_niveles["reactor_salto"] = 1
+	actualizar_contadores()
+	MissionService.registrar_compra_reactor_salto()
+	actualizar_mejoras_visual()
+	_solicitar_guardado_progreso()
+	if transmision_ada != null:
+		transmision_ada.mostrar_mensaje(
+			"¡Reactor de Salto instalado en la Nave Nodriza!\nÚltima misión: ejecuta tu algoritmo autónomo en el Sector 8×8 (25 minerales) para encender los motores y despegar.",
+			"completado",
+			10.0
+		)
 
 
 func _on_button_protocolo_maestro_pressed() -> void:
@@ -2664,12 +2825,66 @@ func _on_mision_completada(mision_id: String) -> void:
 				15.0
 			)
 		"protocolo_maestro":
-			var msg_final := (
-				"¡FELICITACIONES, INGENIERO! ¡PROTOCOLO MAESTRO CUMPLIDO!\n" +
-				"Has dominado la programación en Python desde comandos secuenciales elementales hasta el desarrollo de un Rover de Exploración Minera 100% autónomo.\n" +
-				"¡Has completado oficialmente todo el currículo didáctico de SpidoCode!"
+			var msg_proto := (
+				"¡Protocolo Maestro en 5×5 completado!\n" +
+				"Tu robot ya opera de forma autónoma con funciones y sensores.\n" +
+				"Siguiente etapa: reúne 230 Verdes, 100 Morados y 35 Azules para adquirir SECTOR 6×5 en Terreno."
 			)
-			transmision_ada.mostrar_mensaje(msg_final, "completado", 25.0)
+			transmision_ada.mostrar_mensaje(msg_proto, "completado", 15.0)
+		"comprar_sector_6x5":
+			transmision_ada.mostrar_mensaje(
+				"¡Sector 6×5 desbloqueado!\n30 casillas y 7 vetas activas. Siguiente paso: reúne 320 Verdes, 140 Morados y 55 Azules para adquirir SECTOR 6×6 en Terreno.",
+				"completado",
+				14.0
+			)
+		"comprar_sector_6x6":
+			transmision_ada.mostrar_mensaje(
+				"¡Sector 6×6 desbloqueado!\n36 casillas y hasta 8 vetas activas. Demuestra logística de 3 colores entregando 20 minerales en una sola ejecución autónoma.",
+				"completado",
+				14.0
+			)
+		"cuota_industrial_6x6":
+			transmision_ada.mostrar_mensaje(
+				"¡Cuota industrial 6×6 superada!\nSiguiente paso: reúne 430 Verdes, 190 Morados y 80 Azules para adquirir SECTOR 6×7 en Terreno.",
+				"completado",
+				14.0
+			)
+		"comprar_sector_6x7":
+			transmision_ada.mostrar_mensaje(
+				"¡Sector 6×7 desbloqueado!\n42 casillas y 9 vetas activas. Siguiente paso: reúne 560 Verdes, 250 Morados y 110 Azules para adquirir SECTOR 7×7 en Terreno.",
+				"completado",
+				14.0
+			)
+		"comprar_sector_7x7":
+			transmision_ada.mostrar_mensaje(
+				"¡Sector 7×7 desbloqueado!\n49 casillas y 10 vetas activas. Siguiente paso: reúne 700 Verdes, 320 Morados y 145 Azules para adquirir SECTOR 8×7 en Terreno.",
+				"completado",
+				14.0
+			)
+		"comprar_sector_8x7":
+			transmision_ada.mostrar_mensaje(
+				"¡Sector 8×7 desbloqueado!\n56 casillas y 11 vetas activas. Última expansión: reúne 850 Verdes, 390 Morados y 185 Azules para adquirir el Megacuadrante SECTOR 8×8.",
+				"completado",
+				14.0
+			)
+		"comprar_sector_8x8":
+			transmision_ada.mostrar_mensaje(
+				"¡Megacuadrante 8×8 adquirido!\n64 casillas activas. Reúne 1100 Verdes, 500 Morados y 240 Azules para instalar el REACTOR DE SALTO en Hardware.",
+				"completado",
+				15.0
+			)
+		"comprar_reactor_salto":
+			transmision_ada.mostrar_mensaje(
+				"¡Reactor de Salto instalado!\nPrueba final: ejecuta un algoritmo autónomo en 8×8 ('while' + 'def' + 'spid.tiene_espacio()') entregando 25 minerales para iniciar el despegue.",
+				"completado",
+				15.0
+			)
+		"encendido_reactor":
+			transmision_ada.mostrar_mensaje(
+				"¡REACTOR CARGADO AL 100%! Iniciando secuencia de ignición y despegue de la Nave Nodriza...",
+				"completado",
+				8.0
+			)
 		"comprar_if":
 			transmision_ada.mostrar_mensaje(
 				"¡Módulo Condicional IF instalado!\n" +
@@ -2952,7 +3167,25 @@ func _get_objetivo_panel(mision_id: String) -> String:
 		"comprar_protocolo_maestro":
 			return "Reúne 35 minerales y adquiere PROTOCOLO MAESTRO en Mejoras para habilitar el sensor de tolva y la misión final."
 		"protocolo_maestro":
-			return "Misión Final: despliega el Protocolo Maestro en Sector 5x5 con barrido continuo y entrega 8 minerales a la nave."
+			return "Despliega el Protocolo Maestro en Sector 5x5 con barrido continuo y entrega 8 minerales a la nave."
+		"comprar_sector_6x5":
+			return "Reúne 230 Verdes, 100 Morados y 35 Azules en la nave y adquiere SECTOR 6×5 en Terreno."
+		"comprar_sector_6x6":
+			return "Reúne 320 Verdes, 140 Morados y 55 Azules en la nave y adquiere SECTOR 6×6 en Terreno."
+		"cuota_industrial_6x6":
+			return "Sector 6×6 activo: usa funciones 'def' y bucles continuos para extraer y entregar 20 minerales en una sola ejecución."
+		"comprar_sector_6x7":
+			return "Reúne 430 Verdes, 190 Morados y 80 Azules en la nave y adquiere SECTOR 6×7 en Terreno."
+		"comprar_sector_7x7":
+			return "Reúne 560 Verdes, 250 Morados y 110 Azules en la nave y adquiere SECTOR 7×7 en Terreno."
+		"comprar_sector_8x7":
+			return "Reúne 700 Verdes, 320 Morados y 145 Azules en la nave y adquiere SECTOR 8×7 en Terreno."
+		"comprar_sector_8x8":
+			return "Reúne 850 Verdes, 390 Morados y 185 Azules en la nave y adquiere SECTOR 8×8 en Terreno."
+		"comprar_reactor_salto":
+			return "Reúne 1100 Verdes, 500 Morados y 240 Azules en 8×8 y compra REACTOR DE SALTO en la pestaña Hardware."
+		"encendido_reactor":
+			return "Prueba final en 8×8: usa 'while', 'def' y 'spid.tiene_espacio()' para entregar 25 minerales y encender la Nave Nodriza."
 		"exploracion_3x3":
 			return "Terreno 3x3 activo. Combina bucles de recorrido con sensores para localizar, minar y entregar 3 minerales."
 		"camino_largo":
@@ -3092,6 +3325,10 @@ func _obtener_fase_actual() -> int:
 			return 7
 		"comprar_sector_5x5", "barrido_columnas", "comprar_protocolo_maestro", "protocolo_maestro":
 			return 8
+		"comprar_sector_6x5", "comprar_sector_6x6", "cuota_industrial_6x6":
+			return 9
+		"comprar_sector_6x7", "comprar_sector_7x7", "comprar_sector_8x7", "comprar_sector_8x8", "comprar_reactor_salto", "encendido_reactor":
+			return 10
 		_:
 			if MissionService.completed_missions.is_empty():
 				return 0
@@ -3200,3 +3437,124 @@ func _guardar_partida_manual(slot_idx: int = -1) -> bool:
 		var msg := "✓ Guardado (Ranura %d)" % ProgressService.get_active_slot() if not Supabase.is_authenticated() else "✓ Partida guardada"
 		_mostrar_indicador_guardado(msg)
 	return ok
+
+
+var panel_victoria: Control
+
+
+func _on_campana_finalizada() -> void:
+	_guardar_partida_manual()
+	var ocultar_nodos: Array = [
+		panel_codigo, panel_mision, panel_tienda, boton_tienda,
+		boton_archivo, boton_tutorial, boton_fases, boton_pausa,
+		boton_sistema_ada, brujula
+	]
+	for n in ocultar_nodos:
+		if n != null:
+			n.hide()
+	var mundo := get_parent()
+	if mundo != null and mundo.has_method("reproducir_secuencia_despegue"):
+		await mundo.reproducir_secuencia_despegue()
+	if is_inside_tree():
+		_mostrar_panel_victoria()
+
+
+func _mostrar_panel_victoria() -> void:
+	if panel_victoria != null and is_instance_valid(panel_victoria):
+		panel_victoria.show()
+		return
+
+	var overlay := ColorRect.new()
+	overlay.name = "PanelVictoria"
+	overlay.color = Color(0.04, 0.06, 0.10, 0.78)
+	overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
+	overlay.z_index = 220
+	add_child(overlay)
+	panel_victoria = overlay
+
+	var centro := CenterContainer.new()
+	centro.set_anchors_preset(Control.PRESET_FULL_RECT)
+	overlay.add_child(centro)
+
+	var tarjeta := PanelContainer.new()
+	tarjeta.custom_minimum_size = Vector2(540, 0)
+	var st := StyleBoxFlat.new()
+	st.bg_color = Color("202833")
+	st.border_color = Color("8BCB91")
+	st.set_border_width_all(3)
+	st.set_corner_radius_all(20)
+	st.shadow_color = Color(0.03, 0.05, 0.08, 0.94)
+	st.shadow_size = 12
+	st.content_margin_left = 28
+	st.content_margin_right = 28
+	st.content_margin_top = 26
+	st.content_margin_bottom = 26
+	tarjeta.add_theme_stylebox_override("panel", st)
+	centro.add_child(tarjeta)
+
+	var vbox := VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 14)
+	tarjeta.add_child(vbox)
+
+	var titulo := Label.new()
+	titulo.text = "¡MISIÓN CUMPLIDA — DESPEGUE EXITOSO!"
+	titulo.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	titulo.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	titulo.add_theme_font_size_override("font_size", 24)
+	titulo.add_theme_color_override("font_color", Color("8BCB91"))
+	vbox.add_child(titulo)
+
+	var lineas_codigo := caja_codigo.get_line_count() if caja_codigo != null else 0
+	var resumen := Label.new()
+	resumen.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	resumen.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	resumen.add_theme_font_size_override("font_size", 16)
+	resumen.add_theme_color_override("font_color", Color("F4F6F2"))
+	resumen.text = (
+		"Has completado la campaña de SpidoCode.\n" +
+		"El Reactor de Salto impulsó a la Nave Nodriza y Spid abordó en pleno despegue.\n\n" +
+		"Misiones completadas: %d · Script final: %d líneas\n" +
+		"Bodega en nave: %dV · %dM · %dA"
+	) % [
+		MissionService.get_completed_missions().size(),
+		lineas_codigo,
+		int(nave_colores.get("verde", 0)),
+		int(nave_colores.get("morado", 0)),
+		int(nave_colores.get("azul", 0))
+	]
+	vbox.add_child(resumen)
+
+	var btn_libre := Button.new()
+	btn_libre.text = "SEGUIR EN MODO LIBRE (8×8)"
+	btn_libre.custom_minimum_size = Vector2(0, 48)
+	btn_libre.add_theme_font_size_override("font_size", 17)
+	btn_libre.add_theme_stylebox_override("normal", _estilo_boton_tienda_item(Color("6FAF78"), Color("8BCB91"), 4))
+	btn_libre.add_theme_stylebox_override("hover", _estilo_boton_tienda_item(Color("7CBF85"), Color("8BCB91"), 4))
+	PrimaryButton.apply(btn_libre)
+	btn_libre.pressed.connect(_on_victoria_modo_libre_pressed)
+	vbox.add_child(btn_libre)
+
+	var btn_menu := Button.new()
+	btn_menu.text = "VOLVER AL MENÚ PRINCIPAL"
+	btn_menu.custom_minimum_size = Vector2(0, 46)
+	btn_menu.add_theme_font_size_override("font_size", 16)
+	btn_menu.add_theme_stylebox_override("normal", _estilo_boton_tienda_item(Color("3B4350"), Color("596372"), 4))
+	btn_menu.add_theme_stylebox_override("hover", _estilo_boton_tienda_item(Color("4D5766"), Color("596372"), 4))
+	PrimaryButton.apply(btn_menu)
+	btn_menu.pressed.connect(func():
+		_guardar_partida_manual()
+		get_tree().change_scene_to_file("res://escenas/menu_inicio.tscn")
+	)
+	vbox.add_child(btn_menu)
+
+
+func _on_victoria_modo_libre_pressed() -> void:
+	if panel_victoria != null and is_instance_valid(panel_victoria):
+		panel_victoria.queue_free()
+		panel_victoria = null
+	var mundo := get_parent()
+	if mundo != null and mundo.has_method("restaurar_escena_tras_despegue"):
+		mundo.restaurar_escena_tras_despegue()
+	for n in [panel_codigo, panel_mision, boton_tienda, boton_archivo, boton_tutorial, boton_fases, boton_pausa, boton_sistema_ada, brujula]:
+		if n != null:
+			n.show()

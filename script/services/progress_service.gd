@@ -64,7 +64,8 @@ const MEJORAS_HARDWARE_CONOCIDAS := [
 	"move_speed",
 	"spid_capacity",
 	"ship_capacity",
-	"refinery_mult"
+	"refinery_mult",
+	"reactor_salto"
 ]
 
 var local_progress_path := LOCAL_PROGRESS_PATH
@@ -187,8 +188,16 @@ static func _sector_label_para_tier(tier: int) -> String:
 		7:
 			return "5×5"
 		8:
-			return "6×6"
+			return "6×5"
 		9:
+			return "6×6"
+		10:
+			return "6×7"
+		11:
+			return "7×7"
+		12:
+			return "8×7"
+		13:
 			return "8×8"
 		_:
 			return "Tier %d" % tier

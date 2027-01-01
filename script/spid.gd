@@ -264,7 +264,11 @@ func tamano_mundo() -> int:
 		nodo = get_tree().current_scene
 	if nodo != null and nodo.has_method("get_map_tier"):
 		var tier: int = nodo.get_map_tier()
-		if tier >= 9:
+		if tier >= 13:
+			return 7
+		elif tier >= 11:
+			return 6
+		elif tier >= 9:
 			return 5
 		elif tier >= 8:
 			return 4

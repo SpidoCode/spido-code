@@ -5,6 +5,7 @@ signal objetivo_actualizado(mision_id: String, objetivo: String)
 signal mision_completada(mision_id: String)
 signal conocimiento_desbloqueado(conocimiento_id: String)
 signal veta_lineal_solicitada(indice: int)
+signal campana_finalizada
 
 enum EstadoMision {
 	SIN_INICIAR,
@@ -40,6 +41,15 @@ enum EstadoMision {
 	BARRIDO_COLUMNAS,
 	COMPRAR_PROTOCOLO_MAESTRO,
 	PROTOCOLO_MAESTRO,
+	COMPRAR_SECTOR_6X5,
+	COMPRAR_SECTOR_6X6,
+	CUOTA_INDUSTRIAL_6X6,
+	COMPRAR_SECTOR_6X7,
+	COMPRAR_SECTOR_7X7,
+	COMPRAR_SECTOR_8X7,
+	COMPRAR_SECTOR_8X8,
+	COMPRAR_REACTOR_SALTO,
+	ENCENDIDO_REACTOR,
 }
 
 var objective_id: String = "recolectar_primer_mineral"
@@ -180,6 +190,42 @@ func preparar_mision_expansion() -> void:
 
 	if objective_id == "comprar_protocolo_maestro":
 		iniciar_protocolo_maestro()
+		return
+
+	if objective_id == "protocolo_maestro":
+		iniciar_mision_comprar_sector_6x5()
+		return
+
+	if objective_id == "comprar_sector_6x5":
+		iniciar_mision_comprar_sector_6x6()
+		return
+
+	if objective_id == "comprar_sector_6x6":
+		iniciar_cuota_industrial_6x6()
+		return
+
+	if objective_id == "cuota_industrial_6x6":
+		iniciar_mision_comprar_sector_6x7()
+		return
+
+	if objective_id == "comprar_sector_6x7":
+		iniciar_mision_comprar_sector_7x7()
+		return
+
+	if objective_id == "comprar_sector_7x7":
+		iniciar_mision_comprar_sector_8x7()
+		return
+
+	if objective_id == "comprar_sector_8x7":
+		iniciar_mision_comprar_sector_8x8()
+		return
+
+	if objective_id == "comprar_sector_8x8":
+		iniciar_mision_comprar_reactor_salto()
+		return
+
+	if objective_id == "comprar_reactor_salto":
+		iniciar_encendido_reactor()
 		return
 
 	if objective_id == "exploracion_3x3":
@@ -331,6 +377,14 @@ func aplicar_progreso(progress: Dictionary) -> void:
 		]
 
 	var tier_guardado: int = int(progress.get("map_tier", 0))
+	if tier_guardado >= 1 and (
+		"trabajo_continuo" in completed_missions
+		or "cuota_suministro" in completed_missions
+		or "ruta_calibracion" in completed_missions
+		or objective_id in ["trabajo_continuo", "cuota_suministro", "patrulla_autonoma", "telemetria_dinamica", "patrulla_lista", "barrido_listas_autonomo", "rutina_funciones", "funciones_parametrizadas", "barrido_columnas", "protocolo_maestro", "cuota_industrial_6x6", "encendido_reactor"]
+	):
+		GestorSintaxis.desbloquear_sintaxis("while")
+		desbloquear_conocimiento("bucle_while")
 	if tier_guardado >= 2:
 		GestorSintaxis.desbloquear_sintaxis("if")
 		GestorSintaxis.desbloquear_sintaxis("else")
@@ -339,6 +393,21 @@ func aplicar_progreso(progress: Dictionary) -> void:
 		GestorSintaxis.desbloquear_sintaxis("for")
 		GestorSintaxis.desbloquear_sintaxis("in range")
 		desbloquear_conocimiento("bucle_for")
+	if "comprar_telemetria" in completed_missions or "telemetria_dinamica" in completed_missions or objective_id == "telemetria_dinamica" or tier_guardado >= 4:
+		GestorSintaxis.desbloquear_sintaxis("tamano_mundo")
+		desbloquear_conocimiento("telemetria")
+	if tier_guardado >= 4 or "comprar_sector_4x3" in completed_missions or objective_id in ["patrulla_lista", "barrido_listas_autonomo"]:
+		GestorSintaxis.desbloquear_sintaxis("listas")
+		desbloquear_conocimiento("lista")
+	if tier_guardado >= 5 or "comprar_sector_4x4" in completed_missions or objective_id == "rutina_funciones":
+		GestorSintaxis.desbloquear_sintaxis("def")
+		desbloquear_conocimiento("funciones")
+	if tier_guardado >= 6 or "comprar_sector_5x4" in completed_missions or objective_id == "funciones_parametrizadas":
+		GestorSintaxis.desbloquear_sintaxis("parametros_def")
+		desbloquear_conocimiento("parametros")
+	if tier_guardado >= 8 or "comprar_protocolo_maestro" in completed_missions or "protocolo_maestro" in completed_missions or objective_id in ["protocolo_maestro", "cuota_industrial_6x6", "encendido_reactor"]:
+		GestorSintaxis.desbloquear_sintaxis("tiene_espacio")
+		desbloquear_conocimiento("protocolo_maestro")
 
 	objective_completed = objective_id in completed_missions
 	preparar_mision_expansion()
@@ -574,10 +643,117 @@ func aplicar_progreso(progress: Dictionary) -> void:
 		(objective_id == "protocolo_maestro" and objective_completed)
 		or (objective_id == "protocolo_maestro" and "protocolo_maestro" in completed_missions)
 	):
-		estado_actual = EstadoMision.COMPLETADA
+		iniciar_mision_comprar_sector_6x5()
 		return
 	if objective_id == "protocolo_maestro":
 		estado_actual = EstadoMision.COMPLETADA if objective_completed else EstadoMision.PROTOCOLO_MAESTRO
+		return
+
+	var hw_guardado = progress.get("hardware_upgrades", {})
+	var reactor_comprado := typeof(hw_guardado) == TYPE_DICTIONARY and int(hw_guardado.get("reactor_salto", 0)) > 0
+
+	if (
+		(objective_id == "comprar_sector_6x5" and objective_completed)
+		or (objective_id == "comprar_sector_6x5" and "comprar_sector_6x5" in completed_missions)
+		or tier_guardado >= 8
+	):
+		if objective_id == "comprar_sector_6x5":
+			iniciar_mision_comprar_sector_6x6()
+			return
+	if objective_id == "comprar_sector_6x5":
+		estado_actual = EstadoMision.COMPLETADA if objective_completed else EstadoMision.COMPRAR_SECTOR_6X5
+		return
+
+	if (
+		(objective_id == "comprar_sector_6x6" and objective_completed)
+		or (objective_id == "comprar_sector_6x6" and "comprar_sector_6x6" in completed_missions)
+		or tier_guardado >= 9
+	):
+		if objective_id == "comprar_sector_6x6":
+			iniciar_cuota_industrial_6x6()
+			return
+	if objective_id == "comprar_sector_6x6":
+		estado_actual = EstadoMision.COMPLETADA if objective_completed else EstadoMision.COMPRAR_SECTOR_6X6
+		return
+
+	if (
+		(objective_id == "cuota_industrial_6x6" and objective_completed)
+		or (objective_id == "cuota_industrial_6x6" and "cuota_industrial_6x6" in completed_missions)
+	):
+		iniciar_mision_comprar_sector_6x7()
+		return
+	if objective_id == "cuota_industrial_6x6":
+		estado_actual = EstadoMision.COMPLETADA if objective_completed else EstadoMision.CUOTA_INDUSTRIAL_6X6
+		return
+
+	if (
+		(objective_id == "comprar_sector_6x7" and objective_completed)
+		or (objective_id == "comprar_sector_6x7" and "comprar_sector_6x7" in completed_missions)
+		or tier_guardado >= 10
+	):
+		if objective_id == "comprar_sector_6x7":
+			iniciar_mision_comprar_sector_7x7()
+			return
+	if objective_id == "comprar_sector_6x7":
+		estado_actual = EstadoMision.COMPLETADA if objective_completed else EstadoMision.COMPRAR_SECTOR_6X7
+		return
+
+	if (
+		(objective_id == "comprar_sector_7x7" and objective_completed)
+		or (objective_id == "comprar_sector_7x7" and "comprar_sector_7x7" in completed_missions)
+		or tier_guardado >= 11
+	):
+		if objective_id == "comprar_sector_7x7":
+			iniciar_mision_comprar_sector_8x7()
+			return
+	if objective_id == "comprar_sector_7x7":
+		estado_actual = EstadoMision.COMPLETADA if objective_completed else EstadoMision.COMPRAR_SECTOR_7X7
+		return
+
+	if (
+		(objective_id == "comprar_sector_8x7" and objective_completed)
+		or (objective_id == "comprar_sector_8x7" and "comprar_sector_8x7" in completed_missions)
+		or tier_guardado >= 12
+	):
+		if objective_id == "comprar_sector_8x7":
+			iniciar_mision_comprar_sector_8x8()
+			return
+	if objective_id == "comprar_sector_8x7":
+		estado_actual = EstadoMision.COMPLETADA if objective_completed else EstadoMision.COMPRAR_SECTOR_8X7
+		return
+
+	if (
+		(objective_id == "comprar_sector_8x8" and objective_completed)
+		or (objective_id == "comprar_sector_8x8" and "comprar_sector_8x8" in completed_missions)
+		or tier_guardado >= 13
+	):
+		if objective_id == "comprar_sector_8x8":
+			iniciar_mision_comprar_reactor_salto()
+			return
+	if objective_id == "comprar_sector_8x8":
+		estado_actual = EstadoMision.COMPLETADA if objective_completed else EstadoMision.COMPRAR_SECTOR_8X8
+		return
+
+	if (
+		(objective_id == "comprar_reactor_salto" and objective_completed)
+		or (objective_id == "comprar_reactor_salto" and "comprar_reactor_salto" in completed_missions)
+		or reactor_comprado
+	):
+		if objective_id == "comprar_reactor_salto":
+			iniciar_encendido_reactor()
+			return
+	if objective_id == "comprar_reactor_salto":
+		estado_actual = EstadoMision.COMPLETADA if objective_completed else EstadoMision.COMPRAR_REACTOR_SALTO
+		return
+
+	if (
+		(objective_id == "encendido_reactor" and objective_completed)
+		or (objective_id == "encendido_reactor" and "encendido_reactor" in completed_missions)
+	):
+		estado_actual = EstadoMision.COMPLETADA
+		return
+	if objective_id == "encendido_reactor":
+		estado_actual = EstadoMision.COMPLETADA if objective_completed else EstadoMision.ENCENDIDO_REACTOR
 		return
 
 	if (
@@ -864,7 +1040,73 @@ func get_objetivo_actual() -> String:
 			"    censar_y_avanzar(\"sur\", 4)\n" +
 			"    spid.mover(\"este\")\n" +
 			"    spid.transferir()\n\n" +
-			"Tu desafío final: despliega el Protocolo Maestro, extrae y transfiere al menos 8 minerales en el Sector 5x5."
+			"Tu desafío: despliega el Protocolo Maestro, extrae y transfiere al menos 8 minerales en el Sector 5x5 para habilitar la expansión industrial."
+		)
+
+	if objective_id == "comprar_sector_6x5":
+		return (
+			"EXPANSIÓN SECTOR 6×5\n" +
+			"¡Protocolo Maestro en 5×5 completado! Reúne 230 Verdes, 100 Morados y 35 Azules en la nave " +
+			"y adquiere SECTOR 6×5 en Terreno (30 casillas y hasta 7 vetas activas)."
+		)
+
+	if objective_id == "comprar_sector_6x6":
+		return (
+			"EXPANSIÓN SECTOR 6×6 (LOGÍSTICA POR COLORES)\n" +
+			"Reúne 320 Verdes, 140 Morados y 55 Azules en la nave " +
+			"y adquiere SECTOR 6×6 en Terreno para activar hasta 8 vetas y 30% de Azules."
+		)
+
+	if objective_id == "cuota_industrial_6x6":
+		return (
+			"CUOTA INDUSTRIAL EN SECTOR 6×6\n" +
+			"Con 36 casillas activas, usa funciones 'def', sensores de color ('spid.tipo_mineral()', 'spid.azules_en_nave()') " +
+			"y control de tolva ('spid.tiene_espacio()') para sostener producción automática.\n\n" +
+			"Desafío: recolecta y transfiere al menos 20 minerales en una sola ejecución autónoma en 6×6."
+		)
+
+	if objective_id == "comprar_sector_6x7":
+		return (
+			"EXPANSIÓN SECTOR 6×7\n" +
+			"¡Logística 6×6 validada! Reúne 430 Verdes, 190 Morados y 80 Azules " +
+			"y adquiere SECTOR 6×7 en Terreno (42 casillas)."
+		)
+
+	if objective_id == "comprar_sector_7x7":
+		return (
+			"EXPANSIÓN SECTOR 7×7\n" +
+			"Reúne 560 Verdes, 250 Morados y 110 Azules " +
+			"y adquiere SECTOR 7×7 en Terreno (49 casillas y hasta 10 vetas activas)."
+		)
+
+	if objective_id == "comprar_sector_8x7":
+		return (
+			"EXPANSIÓN SECTOR 8×7\n" +
+			"Reúne 700 Verdes, 320 Morados y 145 Azules " +
+			"y adquiere SECTOR 8×7 en Terreno (56 casillas y hasta 11 vetas activas)."
+		)
+
+	if objective_id == "comprar_sector_8x8":
+		return (
+			"MEGACUADRANTE 8×8 (64 CASILLAS)\n" +
+			"¡Última expansión del asteroide! Reúne 850 Verdes, 390 Morados y 185 Azules y adquiere " +
+			"SECTOR 8×8 en Terreno (y mejora tu Hardware para sostener la escala)."
+		)
+
+	if objective_id == "comprar_reactor_salto":
+		return (
+			"INSTALAR REACTOR DE SALTO (FASE FINAL)\n" +
+			"La Nave Nodriza está casi lista para despegar del asteroide.\n" +
+			"Reúne 1100 Verdes, 500 Morados y 240 Azules usando tu algoritmo en el Sector 8×8 " +
+			"y compra REACTOR DE SALTO en la pestaña Hardware de Mejoras."
+		)
+
+	if objective_id == "encendido_reactor":
+		return (
+			"ENCENDIDO DEL REACTOR (AUTONOMÍA 8×8)\n" +
+			"¡Reactor instalado! Solo falta una prueba final de autonomía total en el Megacuadrante 8×8 para iniciar el despegue:\n" +
+			"Usa 'while', funciones 'def' y 'spid.tiene_espacio()' para recolectar y transferir al menos 25 minerales en una sola corrida.\n\n" +
+			"Al lograrlo, la Nave Nodriza encenderá sus motores y partirá contigo a bordo."
 		)
 
 	if objective_id == "ruta_calibracion":
@@ -1166,6 +1408,42 @@ func evaluar_programa(resultado: Dictionary) -> void:
 		_evaluar_protocolo_maestro(resultado)
 		return
 
+	if objective_id == "comprar_sector_6x5":
+		objetivo_actualizado.emit(objective_id, "Reúne 230 Verdes, 100 Morados y 35 Azules en la nave y compra SECTOR 6×5 en Terreno.")
+		return
+
+	if objective_id == "comprar_sector_6x6":
+		objetivo_actualizado.emit(objective_id, "Reúne 320 Verdes, 140 Morados y 55 Azules en la nave y compra SECTOR 6×6 en Terreno.")
+		return
+
+	if objective_id == "cuota_industrial_6x6":
+		_evaluar_cuota_industrial_6x6(resultado)
+		return
+
+	if objective_id == "comprar_sector_6x7":
+		objetivo_actualizado.emit(objective_id, "Reúne 430 Verdes, 190 Morados y 80 Azules en la nave y compra SECTOR 6×7 en Terreno.")
+		return
+
+	if objective_id == "comprar_sector_7x7":
+		objetivo_actualizado.emit(objective_id, "Reúne 560 Verdes, 250 Morados y 110 Azules en la nave y compra SECTOR 7×7 en Terreno.")
+		return
+
+	if objective_id == "comprar_sector_8x7":
+		objetivo_actualizado.emit(objective_id, "Reúne 700 Verdes, 320 Morados y 145 Azules en la nave y compra SECTOR 8×7 en Terreno.")
+		return
+
+	if objective_id == "comprar_sector_8x8":
+		objetivo_actualizado.emit(objective_id, "Reúne 850 Verdes, 390 Morados y 185 Azules en la nave y compra SECTOR 8×8 en Terreno.")
+		return
+
+	if objective_id == "comprar_reactor_salto":
+		objetivo_actualizado.emit(objective_id, "Reúne 1100 Verdes, 500 Morados y 240 Azules en la nave y adquiere REACTOR DE SALTO en Hardware.")
+		return
+
+	if objective_id == "encendido_reactor":
+		_evaluar_encendido_reactor(resultado)
+		return
+
 	if objective_id != "ruta_calibracion":
 		return
 
@@ -1459,6 +1737,7 @@ func registrar_compra_telemetria() -> void:
 
 func iniciar_telemetria_dinamica() -> void:
 	objective_id = "telemetria_dinamica"
+	GestorSintaxis.desbloquear_sintaxis("tamano_mundo")
 	objective_completed = "telemetria_dinamica" in completed_missions
 	estado_actual = EstadoMision.COMPLETADA if objective_completed else EstadoMision.TELEMETRIA_DINAMICA
 	mision_iniciada.emit(objective_id)
@@ -1563,6 +1842,7 @@ func registrar_compra_sector_4x3() -> void:
 
 func iniciar_patrulla_lista() -> void:
 	objective_id = "patrulla_lista"
+	GestorSintaxis.desbloquear_sintaxis("listas")
 	objective_completed = "patrulla_lista" in completed_missions
 	estado_actual = EstadoMision.COMPLETADA if objective_completed else EstadoMision.PATRULLA_LISTA
 	mision_iniciada.emit(objective_id)
@@ -1745,6 +2025,7 @@ func registrar_compra_sector_4x4() -> void:
 
 func iniciar_rutina_funciones() -> void:
 	objective_id = "rutina_funciones"
+	GestorSintaxis.desbloquear_sintaxis("def")
 	objective_completed = "rutina_funciones" in completed_missions
 	estado_actual = EstadoMision.COMPLETADA if objective_completed else EstadoMision.RUTINA_FUNCIONES
 	mision_iniciada.emit(objective_id)
@@ -1834,6 +2115,8 @@ func registrar_compra_sector_5x4() -> void:
 
 func iniciar_funciones_parametrizadas() -> void:
 	objective_id = "funciones_parametrizadas"
+	GestorSintaxis.desbloquear_sintaxis("def")
+	GestorSintaxis.desbloquear_sintaxis("parametros_def")
 	objective_completed = "funciones_parametrizadas" in completed_missions
 	estado_actual = EstadoMision.COMPLETADA if objective_completed else EstadoMision.FUNCIONES_PARAMETRIZADAS
 	mision_iniciada.emit(objective_id)
@@ -2026,6 +2309,7 @@ func registrar_compra_protocolo_maestro() -> void:
 
 func iniciar_protocolo_maestro() -> void:
 	objective_id = "protocolo_maestro"
+	GestorSintaxis.desbloquear_sintaxis("tiene_espacio")
 	objective_completed = "protocolo_maestro" in completed_missions
 	estado_actual = EstadoMision.COMPLETADA if objective_completed else EstadoMision.PROTOCOLO_MAESTRO
 	mision_iniciada.emit(objective_id)
@@ -2078,8 +2362,264 @@ func _evaluar_protocolo_maestro(resultado: Dictionary, informar_pendientes: bool
 
 	desbloquear_conocimiento("protocolo_maestro")
 	mision_completada.emit(objective_id)
-	print("¡PROTOCOLO MAESTRO SPIDO COMPLETADO CON ÉXITO! ¡HAS CONCLUIDO SPIDOCODE!")
+	print("¡PROTOCOLO MAESTRO SPIDO COMPLETADO CON ÉXITO! Avanzando a Sector 6×5.")
 	CodeExecutor.call_deferred("detener_ejecucion")
+	iniciar_mision_comprar_sector_6x5()
+
+
+func iniciar_mision_comprar_sector_6x5() -> void:
+	objective_id = "comprar_sector_6x5"
+	var map_tier: int = int(ProgressService.get_current_progress().get("map_tier", 0))
+	objective_completed = "comprar_sector_6x5" in completed_missions or map_tier >= 8
+	if objective_completed:
+		iniciar_mision_comprar_sector_6x6()
+		return
+	estado_actual = EstadoMision.COMPRAR_SECTOR_6X5
+	mision_iniciada.emit(objective_id)
+	objetivo_actualizado.emit(objective_id, get_objetivo_actual())
+	print("Misión iniciada: comprar_sector_6x5 (Fase 9)")
+
+
+func registrar_compra_sector_6x5() -> void:
+	if "comprar_sector_6x5" not in completed_missions:
+		completed_missions.append("comprar_sector_6x5")
+	objective_completed = true
+	estado_actual = EstadoMision.COMPLETADA
+	mision_completada.emit("comprar_sector_6x5")
+	iniciar_mision_comprar_sector_6x6()
+
+
+func iniciar_mision_comprar_sector_6x6() -> void:
+	objective_id = "comprar_sector_6x6"
+	var map_tier: int = int(ProgressService.get_current_progress().get("map_tier", 0))
+	objective_completed = "comprar_sector_6x6" in completed_missions or map_tier >= 9
+	if objective_completed:
+		iniciar_cuota_industrial_6x6()
+		return
+	estado_actual = EstadoMision.COMPRAR_SECTOR_6X6
+	mision_iniciada.emit(objective_id)
+	objetivo_actualizado.emit(objective_id, get_objetivo_actual())
+	print("Misión iniciada: comprar_sector_6x6 (Fase 9)")
+
+
+func registrar_compra_sector_6x6() -> void:
+	if "comprar_sector_6x6" not in completed_missions:
+		completed_missions.append("comprar_sector_6x6")
+	objective_completed = true
+	estado_actual = EstadoMision.COMPLETADA
+	mision_completada.emit("comprar_sector_6x6")
+	iniciar_cuota_industrial_6x6()
+
+
+func iniciar_cuota_industrial_6x6() -> void:
+	objective_id = "cuota_industrial_6x6"
+	objective_completed = "cuota_industrial_6x6" in completed_missions
+	estado_actual = EstadoMision.COMPLETADA if objective_completed else EstadoMision.CUOTA_INDUSTRIAL_6X6
+	mision_iniciada.emit(objective_id)
+	objetivo_actualizado.emit(objective_id, get_objetivo_actual())
+	print("Misión iniciada: cuota_industrial_6x6 (Fase 9.5)")
+
+
+func _evaluar_cuota_industrial_6x6(resultado: Dictionary, informar_pendientes: bool = true) -> void:
+	var functions_defined: Array = resultado.get("functions_defined", [])
+	var recolectados: int = int(resultado.get("minerals_collected", 0))
+	var transferidos: int = int(resultado.get("minerals_transferred", 0))
+	var loop_count: int = int(resultado.get("loop_count", 0))
+	var code: String = str(resultado.get("code", "")).to_lower()
+
+	if loop_count < 1 and not ("while " in code) and not ("for " in code):
+		if not informar_pendientes:
+			return
+		objetivo_actualizado.emit(objective_id, "La cuota industrial en 6×6 requiere automatización continua con 'while' o 'for'.")
+		return
+
+	if functions_defined.is_empty() and not ("def " in code):
+		if not informar_pendientes:
+			return
+		objetivo_actualizado.emit(objective_id, "Modulariza tu rutina de recolección en 6×6 usando funciones propias con 'def'.")
+		return
+
+	if recolectados < 20 or transferidos < 20:
+		if not informar_pendientes:
+			return
+		objetivo_actualizado.emit(
+			objective_id,
+			"Cuota industrial 6×6: recolecta y transfiere al menos 20 minerales en una corrida (" + str(recolectados) + "/20 minados, " + str(transferidos) + "/20 transferidos)."
+		)
+		return
+
+	objective_completed = true
+	estado_actual = EstadoMision.COMPLETADA
+	if objective_id not in completed_missions:
+		completed_missions.append(objective_id)
+	mision_completada.emit(objective_id)
+	CodeExecutor.call_deferred("detener_ejecucion")
+	iniciar_mision_comprar_sector_6x7()
+
+
+func iniciar_mision_comprar_sector_6x7() -> void:
+	objective_id = "comprar_sector_6x7"
+	var map_tier: int = int(ProgressService.get_current_progress().get("map_tier", 0))
+	objective_completed = "comprar_sector_6x7" in completed_missions or map_tier >= 10
+	if objective_completed:
+		iniciar_mision_comprar_sector_7x7()
+		return
+	estado_actual = EstadoMision.COMPRAR_SECTOR_6X7
+	mision_iniciada.emit(objective_id)
+	objetivo_actualizado.emit(objective_id, get_objetivo_actual())
+	print("Misión iniciada: comprar_sector_6x7 (Fase 10)")
+
+
+func registrar_compra_sector_6x7() -> void:
+	if "comprar_sector_6x7" not in completed_missions:
+		completed_missions.append("comprar_sector_6x7")
+	objective_completed = true
+	estado_actual = EstadoMision.COMPLETADA
+	mision_completada.emit("comprar_sector_6x7")
+	iniciar_mision_comprar_sector_7x7()
+
+
+func iniciar_mision_comprar_sector_7x7() -> void:
+	objective_id = "comprar_sector_7x7"
+	var map_tier: int = int(ProgressService.get_current_progress().get("map_tier", 0))
+	objective_completed = "comprar_sector_7x7" in completed_missions or map_tier >= 11
+	if objective_completed:
+		iniciar_mision_comprar_sector_8x7()
+		return
+	estado_actual = EstadoMision.COMPRAR_SECTOR_7X7
+	mision_iniciada.emit(objective_id)
+	objetivo_actualizado.emit(objective_id, get_objetivo_actual())
+	print("Misión iniciada: comprar_sector_7x7 (Fase 10)")
+
+
+func registrar_compra_sector_7x7() -> void:
+	if "comprar_sector_7x7" not in completed_missions:
+		completed_missions.append("comprar_sector_7x7")
+	objective_completed = true
+	estado_actual = EstadoMision.COMPLETADA
+	mision_completada.emit("comprar_sector_7x7")
+	iniciar_mision_comprar_sector_8x7()
+
+
+func iniciar_mision_comprar_sector_8x7() -> void:
+	objective_id = "comprar_sector_8x7"
+	var map_tier: int = int(ProgressService.get_current_progress().get("map_tier", 0))
+	objective_completed = "comprar_sector_8x7" in completed_missions or map_tier >= 12
+	if objective_completed:
+		iniciar_mision_comprar_sector_8x8()
+		return
+	estado_actual = EstadoMision.COMPRAR_SECTOR_8X7
+	mision_iniciada.emit(objective_id)
+	objetivo_actualizado.emit(objective_id, get_objetivo_actual())
+	print("Misión iniciada: comprar_sector_8x7 (Fase 10)")
+
+
+func registrar_compra_sector_8x7() -> void:
+	if "comprar_sector_8x7" not in completed_missions:
+		completed_missions.append("comprar_sector_8x7")
+	objective_completed = true
+	estado_actual = EstadoMision.COMPLETADA
+	mision_completada.emit("comprar_sector_8x7")
+	iniciar_mision_comprar_sector_8x8()
+
+
+func iniciar_mision_comprar_sector_8x8() -> void:
+	objective_id = "comprar_sector_8x8"
+	var map_tier: int = int(ProgressService.get_current_progress().get("map_tier", 0))
+	objective_completed = "comprar_sector_8x8" in completed_missions or map_tier >= 13
+	if objective_completed:
+		iniciar_mision_comprar_reactor_salto()
+		return
+	estado_actual = EstadoMision.COMPRAR_SECTOR_8X8
+	mision_iniciada.emit(objective_id)
+	objetivo_actualizado.emit(objective_id, get_objetivo_actual())
+	print("Misión iniciada: comprar_sector_8x8 (Fase 10)")
+
+
+func registrar_compra_sector_8x8() -> void:
+	if "comprar_sector_8x8" not in completed_missions:
+		completed_missions.append("comprar_sector_8x8")
+	objective_completed = true
+	estado_actual = EstadoMision.COMPLETADA
+	mision_completada.emit("comprar_sector_8x8")
+	iniciar_mision_comprar_reactor_salto()
+
+
+func iniciar_mision_comprar_reactor_salto() -> void:
+	objective_id = "comprar_reactor_salto"
+	var hw = ProgressService.get_current_progress().get("hardware_upgrades", {})
+	var ya_reactor := typeof(hw) == TYPE_DICTIONARY and int(hw.get("reactor_salto", 0)) > 0
+	objective_completed = "comprar_reactor_salto" in completed_missions or ya_reactor
+	if objective_completed:
+		iniciar_encendido_reactor()
+		return
+	estado_actual = EstadoMision.COMPRAR_REACTOR_SALTO
+	mision_iniciada.emit(objective_id)
+	objetivo_actualizado.emit(objective_id, get_objetivo_actual())
+	print("Misión iniciada: comprar_reactor_salto (Fase 10.5)")
+
+
+func registrar_compra_reactor_salto() -> void:
+	if "comprar_reactor_salto" not in completed_missions:
+		completed_missions.append("comprar_reactor_salto")
+	objective_completed = true
+	estado_actual = EstadoMision.COMPLETADA
+	mision_completada.emit("comprar_reactor_salto")
+	iniciar_encendido_reactor()
+
+
+func iniciar_encendido_reactor() -> void:
+	objective_id = "encendido_reactor"
+	objective_completed = "encendido_reactor" in completed_missions
+	estado_actual = EstadoMision.COMPLETADA if objective_completed else EstadoMision.ENCENDIDO_REACTOR
+	mision_iniciada.emit(objective_id)
+	objetivo_actualizado.emit(objective_id, get_objetivo_actual())
+	print("Misión iniciada: encendido_reactor (Final - Autonomía 8×8)")
+
+
+func _evaluar_encendido_reactor(resultado: Dictionary, informar_pendientes: bool = true) -> void:
+	var functions_defined: Array = resultado.get("functions_defined", [])
+	var recolectados: int = int(resultado.get("minerals_collected", 0))
+	var transferidos: int = int(resultado.get("minerals_transferred", 0))
+	var loop_count: int = int(resultado.get("loop_count", 0))
+	var code: String = str(resultado.get("code", "")).to_lower()
+
+	if loop_count < 1 and not ("while " in code):
+		if not informar_pendientes:
+			return
+		objetivo_actualizado.emit(objective_id, "El encendido del Reactor en 8×8 requiere automatización continua con 'while'.")
+		return
+
+	if functions_defined.is_empty() and not ("def " in code):
+		if not informar_pendientes:
+			return
+		objetivo_actualizado.emit(objective_id, "Encapsula tus rutinas en funciones propias con 'def' para operar el Sector 8×8.")
+		return
+
+	if not ("tiene_espacio" in code):
+		if not informar_pendientes:
+			return
+		objetivo_actualizado.emit(objective_id, "Usa el sensor 'spid.tiene_espacio()' para gestionar tu tolva automáticamente antes de volver a la nave.")
+		return
+
+	if recolectados < 25 or transferidos < 25:
+		if not informar_pendientes:
+			return
+		objetivo_actualizado.emit(
+			objective_id,
+			"Cargando Reactor de Salto en 8×8: recolecta y transfiere 25 minerales en una sola ejecución (" + str(recolectados) + "/25 minados, " + str(transferidos) + "/25 transferidos)."
+		)
+		return
+
+	objective_completed = true
+	estado_actual = EstadoMision.COMPLETADA
+	if objective_id not in completed_missions:
+		completed_missions.append(objective_id)
+	desbloquear_conocimiento("protocolo_maestro")
+	mision_completada.emit(objective_id)
+	print("¡REACTOR DE SALTO ENCENDIDO EN 8×8! ¡DESPEGUE COMPLETADO!")
+	CodeExecutor.call_deferred("detener_ejecucion")
+	campana_finalizada.emit()
 
 	
 func desbloquear_modulo_for() -> void:
@@ -2367,6 +2907,10 @@ func evaluar_progreso_programa(resultado: Dictionary) -> void:
 		_evaluar_barrido_columnas(resultado, false)
 	elif objective_id == "protocolo_maestro":
 		_evaluar_protocolo_maestro(resultado, false)
+	elif objective_id == "cuota_industrial_6x6":
+		_evaluar_cuota_industrial_6x6(resultado, false)
+	elif objective_id == "encendido_reactor":
+		_evaluar_encendido_reactor(resultado, false)
 
 
 func _evaluar_senales_inciertas(resultado: Dictionary, informar_pendientes: bool = true) -> void:
