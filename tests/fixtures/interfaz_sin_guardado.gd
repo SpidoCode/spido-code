@@ -6,3 +6,6 @@ func actualizar_mejoras_visual() -> void:
 
 func _solicitar_guardado_progreso() -> void:
 	pass
+
+func _solicitar_guardado_codigo() -> void:
+	pass

@@ -232,6 +232,11 @@ var _interfaz_inicializada: bool = false
 var _conservar_aviso_senales: bool = false
 var _tienda_tab_actual: String = "Terreno"
 var _tienda_item_seleccionado: String = "EXPANSION_1"
+var boton_pausa: Button
+var panel_indicador_guardado: PanelContainer
+var label_indicador_guardado: Label
+var _tween_indicador_guardado: Tween
+var _ultimo_indicador_guardado_msec: int = 0
 
 const PRECIOS = {
 	"while": 15,
@@ -274,6 +279,15 @@ func _ready() -> void:
 	caja_codigo.code_completion_prefixes = PackedStringArray(["."])
 	caja_codigo.code_completion_requested.connect(_on_code_completion_requested)
 	caja_codigo.text_changed.connect(_on_codigo_text_changed)
+	_timer_guardado_codigo = Timer.new()
+	_timer_guardado_codigo.one_shot = true
+	_timer_guardado_codigo.wait_time = 0.6
+	_timer_guardado_codigo.timeout.connect(_solicitar_guardado_codigo)
+	add_child(_timer_guardado_codigo)
+	if Supabase.is_authenticated() or ProgressService.has_local_session():
+		var codigo_previo := ProgressService.load_local_code()
+		if not codigo_previo.is_empty():
+			caja_codigo.text = codigo_previo
 	$PanelCodigo/EsquinaSuperiorIzquierda.gui_input.connect(_on_esquina_codigo_gui_input.bind(Vector2(-1, -1)))
 	$PanelCodigo/EsquinaSuperiorDerecha.gui_input.connect(_on_esquina_codigo_gui_input.bind(Vector2(1, -1)))
 	$PanelCodigo/EsquinaInferiorIzquierda.gui_input.connect(_on_esquina_codigo_gui_input.bind(Vector2(-1, 1)))
@@ -357,6 +371,10 @@ func _ready() -> void:
 		boton_sector_5x5.pressed.connect(_on_button_sector_5x5_pressed)
 	if boton_protocolo_maestro != null and not boton_protocolo_maestro.pressed.is_connected(_on_button_protocolo_maestro_pressed):
 		boton_protocolo_maestro.pressed.connect(_on_button_protocolo_maestro_pressed)
+	_inicializar_menu_pausa()
+	_inicializar_indicador_guardado()
+	if ProgressService != null and not ProgressService.progress_saved.is_connected(_on_progress_saved_indicador):
+		ProgressService.progress_saved.connect(_on_progress_saved_indicador)
 	_marcar_interfaz_inicializada()
 
 
@@ -415,7 +433,12 @@ func _estilo_boton_tienda_item(fondo: Color, borde: Color, relieve: int = 5) -> 
 	return estilo
 
 
+var _timer_guardado_codigo: Timer
+
+
 func _on_codigo_text_changed() -> void:
+	if _timer_guardado_codigo != null and (Supabase.is_authenticated() or ProgressService.has_local_session()):
+		_timer_guardado_codigo.start()
 	# Abre sugerencias automáticamente después de escribir un punto.
 	var linea := caja_codigo.get_line(caja_codigo.get_caret_line())
 	var columna := caja_codigo.get_caret_column()
@@ -511,6 +534,8 @@ func _on_boton_tienda_pressed() -> void:
 		boton_tutorial.hide()
 	if boton_fases != null:
 		boton_fases.hide()
+	if boton_pausa != null:
+		boton_pausa.hide()
 	if panel_codigo != null:
 		panel_codigo.hide()
 	if brujula != null:
@@ -531,6 +556,8 @@ func _on_boton_archivo_pressed() -> void:
 			boton_tutorial.hide()
 		if boton_fases != null:
 			boton_fases.hide()
+		if boton_pausa != null:
+			boton_pausa.hide()
 		if panel_codigo != null:
 			panel_codigo.hide()
 		if brujula != null:
@@ -549,6 +576,8 @@ func _on_archivo_cerrado() -> void:
 		boton_tutorial.show()
 	if boton_fases != null:
 		boton_fases.show()
+	if boton_pausa != null:
+		boton_pausa.show()
 	if panel_codigo != null:
 		panel_codigo.show()
 	if brujula != null:
@@ -698,6 +727,7 @@ func _on_button_pressed() -> void:
 		return
 
 	_limpiar_resaltado_lineas()
+	_solicitar_guardado_codigo()
 	_actualizar_estado_botones_ejecucion(true)
 
 	var resultado: Dictionary = await CodeExecutor.ejecutar_codigo(
@@ -718,6 +748,7 @@ func _on_button_pressed() -> void:
 func _on_boton_paso_pressed() -> void:
 	if not CodeExecutor.ejecutando:
 		_limpiar_resaltado_lineas()
+		_solicitar_guardado_codigo()
 		if boton_ejecutar != null:
 			boton_ejecutar.text = "CONTINUAR"
 		if boton_paso != null:
@@ -878,6 +909,8 @@ func _on_boton_cerrar_pressed() -> void:
 		boton_tutorial.show()
 	if boton_fases != null:
 		boton_fases.show()
+	if boton_pausa != null:
+		boton_pausa.show()
 	if panel_codigo != null:
 		panel_codigo.show()
 	if brujula != null:
@@ -1023,6 +1056,19 @@ func get_progress_state() -> Dictionary:
 
 func _solicitar_guardado_progreso() -> void:
 	ProgressService.save_progress(get_progress_state())
+	_solicitar_guardado_codigo()
+
+
+func _solicitar_guardado_codigo() -> void:
+	if caja_codigo == null:
+		return
+	if Supabase.is_authenticated() or ProgressService.has_local_session():
+		ProgressService.save_local_code(caja_codigo.text)
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_CLOSE_REQUEST or what == NOTIFICATION_EXIT_TREE:
+		_solicitar_guardado_codigo()
 
 
 func actualizar_mejoras_visual() -> void:
@@ -1721,6 +1767,8 @@ func _abrir_codice_concepto(id_clave: String, solo_primera_vez: bool = false) ->
 		boton_tutorial.show()
 	if boton_fases != null:
 		boton_fases.show()
+	if boton_pausa != null:
+		boton_pausa.show()
 	if panel_codigo != null:
 		panel_codigo.hide()
 	if panel_archivo.has_method("abrir_concepto"):
@@ -1872,7 +1920,6 @@ func _on_button_if_pressed() -> void:
 
 func _on_button_expansion_1_pressed() -> void:
 	var mundo = get_parent()
-	var costo: int = PRECIOS["mapa"]
 
 	if mundo != null and mundo.corredor_1x3_desbloqueado:
 		return
@@ -2956,6 +3003,8 @@ func _mostrar_tutorial(fase: int) -> void:
 		boton_tutorial.hide()
 	if boton_fases != null:
 		boton_fases.hide()
+	if boton_pausa != null:
+		boton_pausa.hide()
 	if panel_codigo != null:
 		panel_codigo.hide()
 	if brujula != null:
@@ -2992,6 +3041,8 @@ func _on_tutorial_cerrado() -> void:
 		boton_tutorial.show()
 	if boton_fases != null:
 		boton_fases.show()
+	if boton_pausa != null:
+		boton_pausa.show()
 	if panel_codigo != null:
 		panel_codigo.show()
 	if brujula != null:
@@ -3045,3 +3096,107 @@ func _obtener_fase_actual() -> int:
 			if MissionService.completed_missions.is_empty():
 				return 0
 			return 0
+
+
+func _inicializar_menu_pausa() -> void:
+	var barra_superior := get_node_or_null("ContenedorTienda")
+	if barra_superior != null and boton_pausa == null:
+		boton_pausa = Button.new()
+		boton_pausa.name = "BotonPausa"
+		boton_pausa.text = "PAUSA"
+		boton_pausa.tooltip_text = "Abrir menú de pausa y ranuras de guardado (Esc)"
+		boton_pausa.focus_mode = Control.FOCUS_NONE
+		boton_pausa.add_theme_font_size_override("font_size", 20)
+		boton_pausa.add_theme_color_override("font_color", Color("F4F6F2"))
+		boton_pausa.add_theme_color_override("font_outline_color", Color("202833"))
+		boton_pausa.add_theme_constant_override("outline_size", 3)
+		if boton_tutorial != null:
+			var normal_st: StyleBox = boton_tutorial.get_theme_stylebox("normal")
+			var hover_st: StyleBox = boton_tutorial.get_theme_stylebox("hover")
+			if normal_st != null:
+				boton_pausa.add_theme_stylebox_override("normal", normal_st)
+			if hover_st != null:
+				boton_pausa.add_theme_stylebox_override("hover", hover_st)
+		else:
+			boton_pausa.add_theme_stylebox_override("normal", _estilo_boton_cerrar(Color("37404C"), Color("596372"), 4))
+		PrimaryButton.apply(boton_pausa)
+		boton_pausa.pressed.connect(_abrir_menu_pausa)
+		barra_superior.add_child(boton_pausa)
+
+
+func _abrir_menu_pausa() -> void:
+	var menu_pausa := get_node_or_null("MenuPausa")
+	if menu_pausa != null and menu_pausa.has_method("abrir_pausa"):
+		menu_pausa.abrir_pausa()
+
+
+func _inicializar_indicador_guardado() -> void:
+	if panel_indicador_guardado != null:
+		return
+	panel_indicador_guardado = PanelContainer.new()
+	panel_indicador_guardado.name = "IndicadorGuardado"
+	panel_indicador_guardado.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	panel_indicador_guardado.z_index = 180
+	panel_indicador_guardado.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+	panel_indicador_guardado.offset_left = -265.0
+	panel_indicador_guardado.offset_top = -54.0
+	panel_indicador_guardado.offset_right = -18.0
+	panel_indicador_guardado.offset_bottom = -16.0
+	var estilo := StyleBoxFlat.new()
+	estilo.bg_color = Color(0.13, 0.16, 0.20, 0.92)
+	estilo.border_color = Color("6FAF78")
+	estilo.set_border_width_all(2)
+	estilo.set_corner_radius_all(10)
+	estilo.content_margin_left = 12
+	estilo.content_margin_right = 12
+	estilo.content_margin_top = 6
+	estilo.content_margin_bottom = 6
+	panel_indicador_guardado.add_theme_stylebox_override("panel", estilo)
+	panel_indicador_guardado.modulate.a = 0.0
+	panel_indicador_guardado.hide()
+
+	label_indicador_guardado = Label.new()
+	label_indicador_guardado.text = "✓ Partida guardada"
+	label_indicador_guardado.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	label_indicador_guardado.add_theme_font_size_override("font_size", 14)
+	label_indicador_guardado.add_theme_color_override("font_color", Color("8BCB91"))
+	panel_indicador_guardado.add_child(label_indicador_guardado)
+	add_child(panel_indicador_guardado)
+
+
+func _on_progress_saved_indicador(_progress: Dictionary) -> void:
+	if not _interfaz_inicializada:
+		return
+	var ahora := Time.get_ticks_msec()
+	if _ultimo_indicador_guardado_msec > 0 and (ahora - _ultimo_indicador_guardado_msec) < 1500:
+		return
+	_mostrar_indicador_guardado("✓ Guardado (Ranura %d)" % ProgressService.get_active_slot())
+
+
+func _mostrar_indicador_guardado(texto: String = "✓ Partida guardada") -> void:
+	if panel_indicador_guardado == null or label_indicador_guardado == null:
+		return
+	_ultimo_indicador_guardado_msec = Time.get_ticks_msec()
+	label_indicador_guardado.text = texto
+	panel_indicador_guardado.show()
+	if _tween_indicador_guardado != null and _tween_indicador_guardado.is_valid():
+		_tween_indicador_guardado.kill()
+	_tween_indicador_guardado = create_tween()
+	_tween_indicador_guardado.tween_property(panel_indicador_guardado, "modulate:a", 1.0, 0.16)
+	_tween_indicador_guardado.tween_interval(1.6)
+	_tween_indicador_guardado.tween_property(panel_indicador_guardado, "modulate:a", 0.0, 0.30)
+	_tween_indicador_guardado.tween_callback(panel_indicador_guardado.hide)
+
+
+func _guardar_partida_manual(slot_idx: int = -1) -> bool:
+	var ok := false
+	if slot_idx > 0 and not Supabase.is_authenticated():
+		var codigo_actual := caja_codigo.text if caja_codigo != null else ""
+		ok = ProgressService.save_local_slot(slot_idx, get_progress_state(), codigo_actual)
+	else:
+		_solicitar_guardado_codigo()
+		ok = ProgressService.save_progress(get_progress_state())
+	if ok:
+		var msg := "✓ Guardado (Ranura %d)" % ProgressService.get_active_slot() if not Supabase.is_authenticated() else "✓ Partida guardada"
+		_mostrar_indicador_guardado(msg)
+	return ok

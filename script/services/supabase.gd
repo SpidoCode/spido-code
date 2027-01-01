@@ -80,7 +80,7 @@ func get_current_user_id() -> String:
 func is_authenticated() -> bool:
 	return not access_token.is_empty() and not current_user.is_empty()
 
-static func is_valid_uuid(value: String) -> bool:
+func is_valid_uuid(value: String) -> bool:
 	var limpio := value.strip_edges()
 	if limpio.length() != 36:
 		return false
@@ -89,7 +89,7 @@ static func is_valid_uuid(value: String) -> bool:
 		return false
 	return regex.search(limpio) != null
 
-static func is_valid_email(email: String) -> bool:
+func is_valid_email(email: String) -> bool:
 	var limpio := email.strip_edges()
 	if limpio.is_empty() or limpio.length() > MAX_EMAIL_LENGTH:
 		return false

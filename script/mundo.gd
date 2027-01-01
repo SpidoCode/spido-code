@@ -40,6 +40,10 @@ func _ready():
 			restaurar_progreso = true
 		else:
 			push_error("Sesión autenticada sin progreso cargado. Se inicia un mundo seguro sin restaurar datos.")
+	elif ProgressService.has_local_session() and ProgressService.has_loaded_progress():
+		progreso = ProgressService.get_current_progress()
+		map_tier = int(progreso.get("map_tier", 0))
+		restaurar_progreso = true
 
 	var ya_compro_3x3: bool = false
 	var ya_compro_4x3: bool = false
