@@ -68,6 +68,19 @@ func ejecutar() -> void:
 	_verificar(int(hw_taladro.get("drill_tier", 0)) == 1 and int(hw_taladro.get("drill_speed", 0)) == 1, "drill_tier y drill_speed se compran y persisten por separado")
 	_verificar(int(ui.nave_colores["verde"]) == 75, "descuenta 25 verdes de Potencia Nv.1 y 15 verdes de Velocidad Nv.1")
 
+	# 5. Verificar árbol completo de pestaña Código (11 nodos hasta Protocolo Maestro, Sensores de Color y GPS)
+	var nodos_codigo: Array = TiendaLayoutScript.ARBOL_TABS.get("Código", [])
+	var ids_codigo: Array[String] = []
+	for n in nodos_codigo:
+		ids_codigo.append(str(n.get("id", "")))
+	_verificar(
+		ids_codigo.size() == 11
+		and "PROTOCOLO_MAESTRO" in ids_codigo
+		and "SENSORES_COLOR" in ids_codigo
+		and "NAVEGACION_GPS" in ids_codigo,
+		"pestaña Código incluye progresión completa hasta tiene_espacio(), Sensores de Color y GPS"
+	)
+
 	# Limpieza de memoria para evitar leaked instances
 	for c in grid.get_children():
 		c.free()

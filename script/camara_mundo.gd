@@ -16,6 +16,9 @@ var _direccion_camara: Vector3 = Vector3.ZERO
 var _arrastrando_mouse: bool = false
 var _toques_activos: Dictionary = {}
 var _distancia_pinch_previa: float = 0.0
+var _trauma: float = 0.0
+var _shake_tiempo: float = 0.0
+var shake_habilitado: bool = true
 
 
 func _ready() -> void:
@@ -39,6 +42,19 @@ func _process(delta: float) -> void:
 	_distancia_actual = lerpf(_distancia_actual, _distancia_objetivo, factor)
 	_foco_actual = _foco_actual.lerp(_foco_objetivo, factor)
 	global_position = _foco_actual + _direccion_camara * _distancia_actual
+	if shake_habilitado and _trauma > 0.001:
+		_trauma = maxf(0.0, _trauma - delta * 2.2)
+		_shake_tiempo += delta * 42.0
+		var fuerza := _trauma * _trauma * 0.28
+		var offset_x := sin(_shake_tiempo * 1.13) * cos(_shake_tiempo * 0.47) * fuerza
+		var offset_y := cos(_shake_tiempo * 1.37) * sin(_shake_tiempo * 0.61) * fuerza
+		global_position += global_transform.basis.x * offset_x + global_transform.basis.y * offset_y
+
+
+func sacudir(intensidad: float = 0.25) -> void:
+	if not shake_habilitado:
+		return
+	_trauma = clampf(_trauma + clampf(intensidad, 0.0, 1.0), 0.0, 1.0)
 
 
 func _unhandled_input(event: InputEvent) -> void:

@@ -578,6 +578,10 @@ func _aplicar_apariencia_mineral(nodo_mineral: Node, info: Dictionary) -> void:
 	if mesh != null and mesh.material_override is StandardMaterial3D:
 		var mat := (mesh.material_override as StandardMaterial3D).duplicate() as StandardMaterial3D
 		mat.albedo_color = info["color"]
+		var tipo_str := str(info["tipo"])
+		mat.emission_enabled = true
+		mat.emission = info["color"]
+		mat.emission_energy_multiplier = 0.55 if tipo_str == "azul" else (0.38 if tipo_str == "morado" else 0.22)
 		mesh.material_override = mat
 
 
@@ -597,6 +601,17 @@ func instanciar_mineral_en_casilla(casilla: Vector3i, valor_forzado: int = 0) ->
 		info = INFO_MINERALES["azul"]
 	_aplicar_apariencia_mineral(nuevo_mineral, info)
 	add_child(nuevo_mineral)
+	_animar_aparicion_mineral(nuevo_mineral)
+
+
+func _animar_aparicion_mineral(nodo_mineral: Node3D) -> void:
+	var mesh := nodo_mineral.get_node_or_null("MeshInstance3D") as MeshInstance3D
+	if mesh == null:
+		return
+	var escala_final := mesh.scale
+	mesh.scale = Vector3.ONE * 0.05
+	var tw_spawn := mesh.create_tween()
+	tw_spawn.tween_property(mesh, "scale", escala_final, 0.32).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 
 func spawn_mineral_aleatorio() -> void:
 	var ocupadas: Array[Vector3i] = []

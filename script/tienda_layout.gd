@@ -51,14 +51,17 @@ const ARBOL_TABS := {
 		{"id": "REACTOR_SALTO", "nombre": "Reactor Salto", "pos": Vector2(720, 185), "hijos": []},
 	],
 	"Código": [
-		{"id": "BUCLE_WHILE", "nombre": "while", "pos": Vector2(355, 16), "hijos": ["CONDICIONAL_IF", "VARIABLES", "TELEMETRIA"]},
-		{"id": "CONDICIONAL_IF", "nombre": "if / elif / and / or", "pos": Vector2(85, 116), "hijos": ["BUCLE_FOR"]},
-		{"id": "BUCLE_FOR", "nombre": "for / range()", "pos": Vector2(85, 218), "hijos": []},
-		{"id": "VARIABLES", "nombre": "Variables (+=)", "pos": Vector2(355, 116), "hijos": ["SECTOR_4X3"]},
-		{"id": "SECTOR_4X3", "nombre": "Listas / len()", "pos": Vector2(355, 218), "hijos": []},
-		{"id": "TELEMETRIA", "nombre": "break / continue", "pos": Vector2(625, 116), "hijos": ["SECTOR_4X4"]},
-		{"id": "SECTOR_4X4", "nombre": "def / return", "pos": Vector2(545, 218), "hijos": ["SECTOR_5X4"]},
-		{"id": "SECTOR_5X4", "nombre": "def(params)", "pos": Vector2(710, 218), "hijos": []},
+		{"id": "BUCLE_WHILE", "nombre": "while", "pos": Vector2(20, 16), "hijos": ["CONDICIONAL_IF"]},
+		{"id": "CONDICIONAL_IF", "nombre": "if / elif / and / or", "pos": Vector2(245, 16), "hijos": ["BUCLE_FOR"]},
+		{"id": "BUCLE_FOR", "nombre": "for / range()", "pos": Vector2(470, 16), "hijos": ["VARIABLES"]},
+		{"id": "VARIABLES", "nombre": "Variables (+=)", "pos": Vector2(695, 16), "hijos": ["TELEMETRIA"]},
+		{"id": "TELEMETRIA", "nombre": "break / continue", "pos": Vector2(695, 114), "hijos": ["SECTOR_4X3"]},
+		{"id": "SECTOR_4X3", "nombre": "Listas / len()", "pos": Vector2(470, 114), "hijos": ["SECTOR_4X4"]},
+		{"id": "SECTOR_4X4", "nombre": "def / return", "pos": Vector2(245, 114), "hijos": ["SECTOR_5X4"]},
+		{"id": "SECTOR_5X4", "nombre": "def(params)", "pos": Vector2(20, 114), "hijos": ["PROTOCOLO_MAESTRO"]},
+		{"id": "PROTOCOLO_MAESTRO", "nombre": "tiene_espacio()", "pos": Vector2(20, 212), "hijos": ["SENSORES_COLOR"]},
+		{"id": "SENSORES_COLOR", "nombre": "Sensores Color", "pos": Vector2(245, 212), "hijos": ["NAVEGACION_GPS"]},
+		{"id": "NAVEGACION_GPS", "nombre": "GPS (pos_x/y)", "pos": Vector2(470, 212), "hijos": []},
 	]
 }
 

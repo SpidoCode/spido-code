@@ -119,6 +119,11 @@ func _crear_slider(texto: String, bus_name: String, parent: Control) -> HSlider:
 		
 	slider.value = db_to_linear(AudioServer.get_bus_volume_db(bus_idx))
 	slider.value_changed.connect(func(val): _on_slider_changed(val, bus_idx))
+	if bus_name == "Efectos":
+		slider.drag_ended.connect(func(_changed: bool):
+			if AudioManager != null:
+				AudioManager.reproducir_preview_efectos()
+		)
 	hbox.add_child(slider)
 	return slider
 

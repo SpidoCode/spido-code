@@ -95,10 +95,10 @@ const CONOCIMIENTOS := {
 	"acciones": {
 		"nombre": "Minería y Transferencia",
 		"categoria": "Comandos",
-		"descripcion": "Extrae minerales verdes (1), morados (3) o azules (5) y transfiérelos en la base para financiar mejoras de Terreno, Hardware y Código.",
-		"sintaxis": "spid.minar()\nspid.transferir()",
-		"ejemplo": "if spid.hay_mineral():\n    spid.minar()\nif spid.en_base():\n    spid.transferir()",
-		"errores": "Intentar minar cuando no hay minerales o el inventario está lleno. Intentar transferir fuera de la base."
+		"descripcion": "Extrae cristales verdes, morados y azules (1 unidad por veta) y transfiérelos en la base a sus tanques independientes para financiar mejoras de Terreno, Hardware y Código. Morados requieren Potencia de Taladro Nv. 1 y Azules Nv. 2.",
+		"sintaxis": "spid.minar()\nspid.transferir()\nspid.puede_minar()",
+		"ejemplo": "if spid.hay_mineral() and spid.puede_minar():\n    spid.minar()\nif spid.en_base() and spid.minerales_en_spid() > 0:\n    spid.transferir()",
+		"errores": "Intentar minar sin energía/taladro suficiente o con tolva llena; intentar transferir fuera de la base (0, 0)."
 	},
 	"sensores": {
 		"nombre": "Sensores del Spid",
@@ -123,6 +123,22 @@ const CONOCIMIENTOS := {
 		"sintaxis": "while spid.tiene_espacio():\n    ...",
 		"ejemplo": "while True:\n    while spid.tiene_espacio() and spid.pos_y() < spid.tamano_mundo():\n        if spid.hay_mineral():\n            spid.minar()\n        spid.norte()\n    while spid.pos_y() > 0:\n        spid.sur()\n    spid.transferir()",
 		"errores": "Olvidar regresar a la base (0, 0) antes de llamar a spid.transferir()."
+	},
+	"sensores_color": {
+		"nombre": "Sensores de Color y Bodega",
+		"categoria": "Control",
+		"descripcion": "Consulta el tipo de veta bajo Spid y el saldo individual de cada tanque en la nave para priorizar el color que más necesitas.",
+		"sintaxis": "spid.tipo_mineral()\nspid.puede_minar()\nspid.verdes_en_nave()\nspid.morados_en_nave()\nspid.azules_en_nave()",
+		"ejemplo": "if spid.hay_mineral() and spid.puede_minar():\n    if spid.tipo_mineral() == \"verde\" or spid.morados_en_nave() < 80:\n        spid.minar()",
+		"errores": "Saltar todas las vetas de un color sin reciclarlas o olvidar comparar textos entre comillas (== \"verde\")."
+	},
+	"navegacion_gps": {
+		"nombre": "Navegación por Coordenadas GPS",
+		"categoria": "Control",
+		"descripcion": "Lee la posición exacta de Spid relativa a la base (0, 0) para programar rutas adaptativas y retorno directo desde cualquier casilla.",
+		"sintaxis": "spid.pos_x()\nspid.pos_y()\nspid.en_base()",
+		"ejemplo": "while spid.pos_x() > 0:\n    spid.oeste()\nwhile spid.pos_x() < 0:\n    spid.este()\nwhile spid.pos_y() > 0:\n    spid.sur()\nwhile spid.pos_y() < 0:\n    spid.norte()",
+		"errores": "Confundir el signo de pos_y() (positivo hacia el norte, negativo hacia el sur) o no volver a (0, 0) antes de transferir."
 	}
 }
 

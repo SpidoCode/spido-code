@@ -401,13 +401,19 @@ func aplicar_progreso(progress: Dictionary) -> void:
 		desbloquear_conocimiento("lista")
 	if tier_guardado >= 5 or "comprar_sector_4x4" in completed_missions or objective_id == "rutina_funciones":
 		GestorSintaxis.desbloquear_sintaxis("def")
+		desbloquear_conocimiento("funcion")
 		desbloquear_conocimiento("funciones")
 	if tier_guardado >= 6 or "comprar_sector_5x4" in completed_missions or objective_id == "funciones_parametrizadas":
 		GestorSintaxis.desbloquear_sintaxis("parametros_def")
+		desbloquear_conocimiento("parametro")
 		desbloquear_conocimiento("parametros")
 	if tier_guardado >= 8 or "comprar_protocolo_maestro" in completed_missions or "protocolo_maestro" in completed_missions or objective_id in ["protocolo_maestro", "cuota_industrial_6x6", "encendido_reactor"]:
 		GestorSintaxis.desbloquear_sintaxis("tiene_espacio")
 		desbloquear_conocimiento("protocolo_maestro")
+	if tier_guardado >= 9 or "comprar_sector_6x6" in completed_missions or "cuota_industrial_6x6" in completed_missions:
+		desbloquear_conocimiento("sensores_color")
+	if tier_guardado >= 13 or "comprar_sector_8x8" in completed_missions or "comprar_reactor_salto" in completed_missions or objective_id == "encendido_reactor":
+		desbloquear_conocimiento("navegacion_gps")
 
 	objective_completed = objective_id in completed_missions
 	preparar_mision_expansion()
@@ -2016,6 +2022,7 @@ func registrar_compra_sector_4x4() -> void:
 	if "comprar_sector_4x4" not in completed_missions:
 		completed_missions.append("comprar_sector_4x4")
 	GestorSintaxis.desbloquear_sintaxis("def")
+	desbloquear_conocimiento("funcion")
 	desbloquear_conocimiento("funciones")
 	objective_completed = true
 	estado_actual = EstadoMision.COMPLETADA
@@ -2405,6 +2412,7 @@ func iniciar_mision_comprar_sector_6x6() -> void:
 func registrar_compra_sector_6x6() -> void:
 	if "comprar_sector_6x6" not in completed_missions:
 		completed_missions.append("comprar_sector_6x6")
+	desbloquear_conocimiento("sensores_color")
 	objective_completed = true
 	estado_actual = EstadoMision.COMPLETADA
 	mision_completada.emit("comprar_sector_6x6")
@@ -2539,6 +2547,7 @@ func iniciar_mision_comprar_sector_8x8() -> void:
 func registrar_compra_sector_8x8() -> void:
 	if "comprar_sector_8x8" not in completed_missions:
 		completed_missions.append("comprar_sector_8x8")
+	desbloquear_conocimiento("navegacion_gps")
 	objective_completed = true
 	estado_actual = EstadoMision.COMPLETADA
 	mision_completada.emit("comprar_sector_8x8")

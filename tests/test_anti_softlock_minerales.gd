@@ -59,6 +59,24 @@ func comprobar() -> void:
 	var estado_nv1: Dictionary = mundo._contar_estado_minerales(1)
 	_verificar(estado_nv1["minables"].size() >= 1 and estado_nv1["bloqueados"].size() <= 1, "con Potencia de Taladro Nv. 1 convierte exceso de azules para evitar bloqueo")
 
+	# Capacidad de nave independiente por color: Morados llenos (100/100) no bloquean Verdes
+	var ui = mundo.get_node_or_null("CanvasLayer")
+	ui.CAPACIDAD_NAVE = 100
+	ui.nave_colores = {"verde": 20, "morado": 100, "azul": 0}
+	ui.minerales_nave = 120
+	ui.tolva_colores = {"verde": 4, "morado": 2, "azul": 0}
+	ui.minerales_spid = 6
+	var res_trans: Dictionary = await ui.procesar_transferencia()
+	_verificar(
+		bool(res_trans.get("ok", false))
+		and int(ui.nave_colores["verde"]) == 24
+		and int(ui.nave_colores["morado"]) == 100
+		and int(ui.minerales_spid) == 2,
+		"bodega llena de morados no bloquea la entrega de minerales verdes"
+	)
+	var res_lleno: Dictionary = await ui.procesar_transferencia()
+	_verificar(not bool(res_lleno.get("ok", true)) and "Bodega llena" in str(res_lleno.get("message", "")), "avisa cuando la bodega del único color restante está llena")
+
 	mundo.queue_free()
 	await process_frame
 

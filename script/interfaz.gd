@@ -184,7 +184,7 @@ const HARDWARE_CONFIG := {
 			{"verde": 200, "morado": 90, "azul": 35},
 			{"verde": 400, "morado": 180, "azul": 75}
 		],
-		"desc": "Amplía el almacenamiento máximo de minerales en la nave (actual: %d)."
+		"desc": "Amplía la capacidad máxima por cada color de mineral en la nave (actual: %d c/u)."
 	},
 	"refinery_mult": {
 		"item_id": "HW_REFINERY",
@@ -499,10 +499,19 @@ func _on_code_completion_requested() -> void:
 		["\u200cspid.oeste()", "oeste()", "Mover al oeste", Color(0.18, 0.86, 1, 1)],
 		["\u200cspid.mover()", "mover()", "Mover en dirección dinámica", Color(0.18, 0.86, 1, 1)],
 		["\u200dspid.hay_mineral()", "hay_mineral()", "Consultar sensor de mineral", Color(1, 0.35, 0.85, 1)],
-		["\u200dspid.tiene_espacio()", "tiene_espacio()", "Consultar capacidad de Spid", Color(1, 0.35, 0.85, 1)],
-		["\u200dspid.minerales_en_nave()", "minerales_en_nave()", "Consultar minerales en la nave", Color(1, 0.35, 0.85, 1)],
-		["\u200dspid.minerales_en_spid()", "minerales_en_spid()", "Consultar minerales en Spid", Color(1, 0.35, 0.85, 1)],
-		["\u200dspid.tamano_mundo()", "tamano_mundo()", "Consultar dimensión del sector", Color(1, 0.35, 0.85, 1)]
+		["\u200dspid.puede_minar()", "puede_minar()", "Verificar si el taladro soporta el mineral", Color(1, 0.35, 0.85, 1)],
+		["\u200dspid.tipo_mineral()", "tipo_mineral()", "Consultar color del mineral actual", Color(1, 0.35, 0.85, 1)],
+		["\u200dspid.valor_mineral()", "valor_mineral()", "Consultar rendimiento del mineral actual", Color(1, 0.35, 0.85, 1)],
+		["\u200dspid.tiene_espacio()", "tiene_espacio()", "Consultar capacidad libre en tolva", Color(1, 0.35, 0.85, 1)],
+		["\u200dspid.en_base()", "en_base()", "Verificar si Spid está en la base (0,0)", Color(1, 0.35, 0.85, 1)],
+		["\u200dspid.minerales_en_nave()", "minerales_en_nave()", "Consultar minerales totales en la nave", Color(1, 0.35, 0.85, 1)],
+		["\u200dspid.verdes_en_nave()", "verdes_en_nave()", "Consultar cristales verdes en la nave", Color(0.35, 1, 0.55, 1)],
+		["\u200dspid.morados_en_nave()", "morados_en_nave()", "Consultar cristales morados en la nave", Color(0.75, 0.45, 1, 1)],
+		["\u200dspid.azules_en_nave()", "azules_en_nave()", "Consultar cristales azules en la nave", Color(0.35, 0.72, 1, 1)],
+		["\u200dspid.minerales_en_spid()", "minerales_en_spid()", "Consultar minerales cargados en Spid", Color(1, 0.35, 0.85, 1)],
+		["\u200dspid.tamano_mundo()", "tamano_mundo()", "Consultar dimensión del sector", Color(1, 0.35, 0.85, 1)],
+		["\u200dspid.pos_x()", "pos_x()", "Consultar coordenada X actual", Color(1, 0.72, 0.35, 1)],
+		["\u200dspid.pos_y()", "pos_y()", "Consultar coordenada Y actual", Color(1, 0.72, 0.35, 1)]
 	]
 
 	for opcion in opciones:
@@ -762,6 +771,8 @@ func _on_button_pressed() -> void:
 	_limpiar_resaltado_lineas()
 	_solicitar_guardado_codigo()
 	_actualizar_estado_botones_ejecucion(true)
+	if AudioManager != null:
+		AudioManager.reproducir_codigo_ejecutar()
 
 	var resultado: Dictionary = await CodeExecutor.ejecutar_codigo(
 		caja_codigo.text,
@@ -782,6 +793,8 @@ func _on_boton_paso_pressed() -> void:
 	if not CodeExecutor.ejecutando:
 		_limpiar_resaltado_lineas()
 		_solicitar_guardado_codigo()
+		if AudioManager != null:
+			AudioManager.reproducir_codigo_ejecutar()
 		if boton_ejecutar != null:
 			boton_ejecutar.text = "CONTINUAR"
 		if boton_paso != null:
@@ -960,9 +973,9 @@ func actualizar_contadores() -> void:
 		var m := int(nave_colores.get("morado", 0))
 		var a := int(nave_colores.get("azul", 0))
 		if m > 0 or a > 0:
-			label_nave.text = ": %dV %dM %dA (%d/%d)" % [v, m, a, minerales_nave, CAPACIDAD_NAVE]
+			label_nave.text = ": %dV %dM %dA (Máx %d)" % [v, m, a, CAPACIDAD_NAVE]
 		else:
-			label_nave.text = ": " + str(minerales_nave) + "/" + str(CAPACIDAD_NAVE)
+			label_nave.text = ": %d/%d" % [v, CAPACIDAD_NAVE]
 	if label_spid != null:
 		#Spid
 		label_spid.text = ": " + str(minerales_spid) + "/" + str(CAPACIDAD_SPID)
@@ -1474,6 +1487,20 @@ const ARBOL_MEJORAS: Array[Dictionary] = [
 		"cat": "sistema"
 	},
 	{
+		"id": "SENSORES_COLOR",
+		"fase": "SENSORES DE COLOR Y BODEGA",
+		"desc": "Habilita lógica de prioridad con spid.tipo_mineral(), spid.puede_minar() y saldos por color en nave (verdes/morados/azules_en_nave()). Se activa al desbloquear el Sector 6×6.",
+		"costo": 0,
+		"cat": "bloque"
+	},
+	{
+		"id": "NAVEGACION_GPS",
+		"fase": "NAVEGACIÓN POR COORDENADAS GPS",
+		"desc": "Domina spid.pos_x(), spid.pos_y() y spid.en_base() para algoritmos de retorno automático en el Megacuadrante 8×8.",
+		"costo": 0,
+		"cat": "bloque"
+	},
+	{
 		"id": "REACTOR_SALTO",
 		"fase": "REACTOR DE SALTO",
 		"desc": "Núcleo final de propulsión para la Nave Nodriza. Requiere Sector 8×8 y Protocolo Maestro. Tras instalarlo, completa la prueba autónoma en 8×8 para despegar.",
@@ -1488,11 +1515,10 @@ func _renderizar_centro_mejoras() -> void:
 		return
 
 	if is_instance_valid(label_saldo_tienda):
-		label_saldo_tienda.text = "Nave: %d Verdes · %d Morados · %d Azules (Cap: %d/%d)" % [
+		label_saldo_tienda.text = "Nave: %d Verdes · %d Morados · %d Azules (Máx: %d c/u)" % [
 			int(nave_colores.get("verde", 0)),
 			int(nave_colores.get("morado", 0)),
 			int(nave_colores.get("azul", 0)),
-			minerales_nave,
 			CAPACIDAD_NAVE
 		]
 
@@ -1698,6 +1724,14 @@ func _renderizar_centro_mejoras() -> void:
 				prerrequisito = barrido_completado and not protocolo_on
 				motivo_bloqueo = "Tras Barrido"
 				fn_compra = Callable(self, "_on_button_protocolo_maestro_pressed")
+			"SENSORES_COLOR":
+				ya_desbloqueado = mundo != null and bool(mundo.get("mapa_6x6_desbloqueado"))
+				prerrequisito = false
+				motivo_bloqueo = "En Sector 6×6"
+			"NAVEGACION_GPS":
+				ya_desbloqueado = mundo != null and bool(mundo.get("mapa_8x8_desbloqueado"))
+				prerrequisito = false
+				motivo_bloqueo = "En Sector 8×8"
 			"REACTOR_SALTO":
 				var reactor_on: bool = int(hardware_niveles.get("reactor_salto", 0)) > 0 or "comprar_reactor_salto" in completed
 				var sector_8x8_on: bool = mundo != null and bool(mundo.get("mapa_8x8_desbloqueado"))
@@ -1734,7 +1768,9 @@ func _renderizar_centro_mejoras() -> void:
 			"SECTOR_4X3": "lista",
 			"SECTOR_4X4": "funcion",
 			"SECTOR_5X4": "funcion",
-			"PROTOCOLO_MAESTRO": "protocolo_maestro"
+			"PROTOCOLO_MAESTRO": "protocolo_maestro",
+			"SENSORES_COLOR": "sensores_color",
+			"NAVEGACION_GPS": "navegacion_gps"
 		}
 		var clave_precio: String = str(mapa_precios_id.get(item.id, ""))
 		var costo_colores: Dictionary = PRECIOS_COLOR.get(clave_precio, {})
@@ -1836,6 +1872,8 @@ func _pagar_color(cost_dict: Dictionary) -> void:
 		var actual: int = int(nave_colores.get(col, 0))
 		nave_colores[col] = maxi(0, actual - int(cost_dict[col]))
 	minerales_nave = int(nave_colores["verde"]) + int(nave_colores["morado"]) + int(nave_colores["azul"])
+	if AudioManager != null:
+		AudioManager.reproducir_compra_mejora()
 
 
 func _texto_costo(cost_dict: Dictionary) -> String:
@@ -1905,12 +1943,6 @@ func procesar_transferencia() -> Dictionary:
 			"Spid no tiene minerales para transferir."
 		)
 
-	if minerales_nave >= CAPACIDAD_NAVE:
-		return _crear_error_comando(
-			"ejecucion",
-			"La nave alcanzó su capacidad máxima."
-		)
-
 	var mundo := get_parent()
 
 	if (
@@ -1928,27 +1960,32 @@ func procesar_transferencia() -> Dictionary:
 			"Debes llevar spid a la casilla inicial para transferir."
 		)
 
-	var espacio_disponible := CAPACIDAD_NAVE - minerales_nave
-	var cantidad_transferida := mini(
-		minerales_spid,
-		espacio_disponible
-	)
-	var por_entregar := cantidad_transferida
+	var total_tolva_dict := int(tolva_colores.get("verde", 0)) + int(tolva_colores.get("morado", 0)) + int(tolva_colores.get("azul", 0))
+	if total_tolva_dict <= 0 and minerales_spid > 0:
+		tolva_colores["verde"] = minerales_spid
+
+	var cantidad_transferida := 0
 	for col in ["azul", "morado", "verde"]:
-		if por_entregar <= 0:
-			break
 		var en_tolva := int(tolva_colores.get(col, 0))
 		if en_tolva <= 0:
 			continue
-		var toma := mini(en_tolva, por_entregar)
+		var espacio_col := maxi(0, CAPACIDAD_NAVE - int(nave_colores.get(col, 0)))
+		if espacio_col <= 0:
+			continue
+		var toma := mini(en_tolva, espacio_col)
+		var acreditado := mini(espacio_col, maxi(toma, int(round(float(toma) * multiplicador_refinado))))
 		tolva_colores[col] = en_tolva - toma
-		por_entregar -= toma
-		var espacio_rest := CAPACIDAD_NAVE - (int(nave_colores["verde"]) + int(nave_colores["morado"]) + int(nave_colores["azul"]))
-		var acreditado := mini(espacio_rest, maxi(toma, int(round(float(toma) * multiplicador_refinado))))
 		nave_colores[col] = int(nave_colores.get(col, 0)) + acreditado
+		cantidad_transferida += toma
+
+	if cantidad_transferida <= 0:
+		return _crear_error_comando(
+			"ejecucion",
+			"Bodega llena (%d/%d c/u) para los colores cargados. Mejora Bodega de la Nave o filtra por spid.tipo_mineral()." % [CAPACIDAD_NAVE, CAPACIDAD_NAVE]
+		)
 
 	minerales_nave = int(nave_colores["verde"]) + int(nave_colores["morado"]) + int(nave_colores["azul"])
-	minerales_spid -= cantidad_transferida
+	minerales_spid = int(tolva_colores.get("verde", 0)) + int(tolva_colores.get("morado", 0)) + int(tolva_colores.get("azul", 0))
 
 	if mi_spid != null and mi_spid.has_method("animar_transferencia"):
 		await mi_spid.animar_transferencia()
@@ -2594,6 +2631,8 @@ func _on_paso_esperando(numero: int, _contenido: String) -> void:
 func _on_error_detectado(error: Dictionary) -> void:
 	var num_linea := int(error.get("line", 0))
 	_resaltar_linea_error(num_linea)
+	if AudioManager != null:
+		AudioManager.reproducir_error_codigo()
 	print(
 		"Error en línea ",
 		num_linea,
@@ -2662,6 +2701,8 @@ func _on_objetivo_actualizado(_mision_id: String, objetivo: String) -> void:
 func _on_mision_completada(mision_id: String) -> void:
 	label_estado_mision.text = "● COMPLETADA"
 	_animar_mision_completada()
+	if AudioManager != null:
+		AudioManager.reproducir_mision_completada()
 	match mision_id:
 		"recolectar_primer_mineral":
 			transmision_ada.mostrar_mensaje(
